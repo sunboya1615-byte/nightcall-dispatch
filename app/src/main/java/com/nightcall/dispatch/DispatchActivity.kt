@@ -26,7 +26,6 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import org.json.JSONArray
@@ -129,26 +128,47 @@ class DispatchActivity : Activity() {
         )
     }
 
+    private lateinit var stepView: TextView
+    private lateinit var alarmBtn: TextView
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun buildUi() {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
-        status = TextView(this).apply {
-            setTextColor(Color.rgb(198, 242, 78)); textSize = 15f; setPadding(24, 18, 24, 18)
-            setBackgroundColor(Color.rgb(20, 20, 20))
+        val u = Ui(this)
+        window.statusBarColor = C.BG
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(C.BG) }
+
+        // 상단 상태 카드
+        val head = u.col(16, 14).apply { background = u.round(C.CARD, 18, C.STROKE) }
+        stepView = u.text("출동 페이지", 12f, C.MUTED, bold = true).apply { letterSpacing = 0.08f }
+        head.addView(stepView)
+        status = u.text("", 15f, C.LIME, bold = true)
+        head.addView(status, u.lp(top = 4))
+        root.addView(head, u.lp(top = 10, start = 10, end = 10))
+
+        // 알람 끄기 (울릴 때만 보임)
+        alarmBtn = u.text("🔔  알람 끄기", 20f, android.graphics.Color.BLACK, bold = true).apply {
+            gravity = Gravity.CENTER; setPadding(0, u.dp(18), 0, u.dp(18))
+            background = u.ripple(C.LIME, 16); isClickable = true
+            visibility = android.view.View.GONE
+            setOnClickListener { AlarmPlayer.stop(this@DispatchActivity) }
         }
-        root.addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(alarmBtn, u.lp(top = 8, start = 10, end = 10))
 
         web = WebView(this)
-        root.addView(web, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        val webBox = android.widget.FrameLayout(this).apply {
+            background = u.round(C.CARD, 14, C.STROKE); setPadding(u.dp(1), u.dp(1), u.dp(1), u.dp(1)); clipToOutline = true
+            addView(web, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        }
+        root.addView(webBox, u.lp(MATCH_PARENT, 0, 1f, top = 8, start = 10, end = 10))
 
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        fun btn(t: String, f: () -> Unit) = Button(this).apply { text = t; setOnClickListener { f() } }
-            .also { bar.addView(it, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)) }
-        btn("다시 시도") { start() }
-        btn("새로고침") { web.reload() }
-        btn("닫기") { finish() }
-        root.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        val bar = u.row().apply { setPadding(u.dp(10), u.dp(10), u.dp(10), u.dp(12)) }
+        bar.addView(u.secondary("↻ 다시 시도") { start() }, u.lp(0, WRAP_CONTENT, 1f, end = 6))
+        bar.addView(u.secondary("새로고침") { web.reload() }, u.lp(0, WRAP_CONTENT, 1f, end = 6))
+        bar.addView(u.secondary("닫기", C.SUB) { AlarmPlayer.stop(this); finish() }, u.lp(0, WRAP_CONTENT, 1f))
+        root.addView(bar)
         setContentView(root)
+
+        AlarmPlayer.listener = { ringing -> runOnUiThread { alarmBtn.visibility = if (ringing) android.view.View.VISIBLE else android.view.View.GONE } }
 
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
@@ -205,7 +225,9 @@ class DispatchActivity : Activity() {
         lastAttemptAt = 0; verifyStartedAt = 0; clickAt = 0
         try { cpuLock?.acquire(10 * 60 * 1000L) } catch (_: Exception) {}
         web.onResume(); web.resumeTimers()
-        setStatus("${if (test) "[테스트] " else ""}출동 페이지 여는 중…\n$url")
+        stepView.text = if (test) "테스트 · 앱 내장 페이지" else "출동 · " + url.removePrefix("https://")
+        status.setTextColor(C.LIME)
+        setStatus("출동 페이지 여는 중…")
         web.loadUrl(url)
         val id = runId
         ui.postDelayed({ if (id == runId) tick(id) }, 500)
@@ -375,8 +397,13 @@ class DispatchActivity : Activity() {
         val head = (if (test) "[테스트] " else "") + (if (ok) "✅ " else "⚠️ ") + msg
         setStatus("$head (${secs}초)\n화면 내용: ${snippet?.take(140) ?: "-"}")
         log("$head (${secs}초) | 페이지: ${snippet?.take(200) ?: "-"}")
+        status.setTextColor(if (ok) C.LIME else C.ORANGE)
         Notifier.result(this, head, "소요 ${secs}초\n${snippet?.take(300) ?: ""}")
-        try {
+        prefs.lastResult = "$head\n${java.text.SimpleDateFormat("MM/dd HH:mm", java.util.Locale.KOREA).format(java.util.Date())} · ${secs}초"
+        if (AlarmPlayer.shouldRing(prefs.alarmMode, ok)) {
+            log("알람 울림 (${listOf("안 울림", "성공 시", "항상")[prefs.alarmMode.coerceIn(0, 2)]})")
+            AlarmPlayer.start(this)
+        } else try {
             val v = getSystemService(Vibrator::class.java)
             v.vibrate(VibrationEffect.createWaveform(if (ok) longArrayOf(0, 300, 150, 300) else longArrayOf(0, 900), -1))
         } catch (_: Exception) {}
@@ -390,6 +417,7 @@ class DispatchActivity : Activity() {
 
     override fun onDestroy() {
         runId++
+        AlarmPlayer.listener = null
         try { cpuLock?.let { if (it.isHeld) it.release() } } catch (_: Exception) {}
         ui.removeCallbacksAndMessages(null)
         web.destroy()

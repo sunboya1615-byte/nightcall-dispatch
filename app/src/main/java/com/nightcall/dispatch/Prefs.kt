@@ -56,6 +56,28 @@ class Prefs(context: Context) {
         get() = sp.getFloat("clickDelayMax", 0f)
         set(v) = sp.edit().putFloat("clickDelayMax", v).apply()
 
+    /** 0=안 울림, 1=출동 성공 시, 2=항상(마감/실패 포함) */
+    var alarmMode: Int
+        get() = sp.getInt("alarmMode", AlarmPlayer.MODE_ALWAYS)
+        set(v) = sp.edit().putInt("alarmMode", v).apply()
+
+    var alarmSound: String
+        get() = sp.getString("alarmSound", "")!!
+        set(v) = sp.edit().putString("alarmSound", v).apply()
+
+    var alarmMaxVolume: Boolean
+        get() = sp.getBoolean("alarmMaxVolume", true)
+        set(v) = sp.edit().putBoolean("alarmMaxVolume", v).apply()
+
+    /** 0 = 끌 때까지 계속 */
+    var alarmDurationSec: Int
+        get() = sp.getInt("alarmDurationSec", 60)
+        set(v) = sp.edit().putInt("alarmDurationSec", v).apply()
+
+    var lastResult: String
+        get() = sp.getString("lastResult", "")!!
+        set(v) = sp.edit().putString("lastResult", v).apply()
+
     var lastUpdateCheck: Long
         get() = sp.getLong("lastUpdateCheck", 0)
         set(v) = sp.edit().putLong("lastUpdateCheck", v).apply()

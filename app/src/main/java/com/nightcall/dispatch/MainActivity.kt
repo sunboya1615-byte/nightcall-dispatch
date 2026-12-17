@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -13,124 +14,304 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
-import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.Button
-import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 
 class MainActivity : Activity() {
     private lateinit var prefs: Prefs
-    private lateinit var col: LinearLayout
-    private lateinit var permBox: LinearLayout
-    private lateinit var logView: TextView
-    private lateinit var updateStatus: TextView
+    private lateinit var u: Ui
+    private lateinit var content: LinearLayout
+    private lateinit var scroll: ScrollView
+    private lateinit var statusPill: TextView
+    private lateinit var nav: LinearLayout
     private val ui = Handler(Looper.getMainLooper())
-
-    private val lime = Color.rgb(198, 242, 78)
+    private var tab = 0
+    private var updateStatus: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        u = Ui(this)
         Notifier.ensureChannels(this)
-        build()
+        tab = savedInstanceState?.getInt("tab") ?: 0
+        buildShell()
         MonitorService.startIfEnabled(this)
-        if (intent?.getBooleanExtra("checkUpdate", false) == true) checkUpdate(true)
+        if (intent?.getBooleanExtra("checkUpdate", false) == true) { tab = 1; render(); checkUpdate(true) }
         else Updater.checkInBackgroundIfDue(this)
     }
 
+    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putInt("tab", tab) }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra("checkUpdate", false)) checkUpdate(true)
+        if (intent.getBooleanExtra("checkUpdate", false)) { tab = 1; render(); checkUpdate(true) }
     }
 
     override fun onResume() {
         super.onResume()
-        refreshPermissions()
-        refreshLog()
+        render(keepScroll = true)
     }
 
-    // ---------- UI ----------
-    private fun build() {
-        val scroll = ScrollView(this).apply { setBackgroundColor(Color.rgb(12, 12, 12)) }
-        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(36, 36, 36, 80) }
-        scroll.addView(col)
-        setContentView(scroll)
+    // ================= 뼈대: 헤더 + 내용 + 하단 탭 =================
+    private fun buildShell() {
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(C.BG) }
 
-        text("출동 자동응답", 26f, lime, bold = true)
-        text("v${BuildConfig.VERSION_NAME} · '${prefs.keyword}' + ${prefs.urlPrefix} 문자가 오면 링크를 열고 '${prefs.buttonTexts}' 버튼을 누릅니다", 13f, Color.GRAY)
-        text("상태: ${DispatchLauncher.deviceState(this)}", 11f, Color.DKGRAY)
+        val header = u.row().apply { setPadding(u.dp(20), u.dp(18), u.dp(20), u.dp(10)) }
+        header.addView(FrameLayout(this).apply {
+            background = u.round(C.LIME, 14)
+            addView(u.text("⚡", 20f, Color.BLACK).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        }, LinearLayout.LayoutParams(u.dp(42), u.dp(42)))
+        val titles = u.col()
+        titles.addView(u.text("출동 자동응답", 20f, C.TEXT, bold = true))
+        titles.addView(u.text("NIGHTCALL AUTO · v${BuildConfig.VERSION_NAME}", 11f, C.MUTED).apply { letterSpacing = 0.1f })
+        header.addView(titles, u.lp(0, WRAP_CONTENT, 1f, start = 12))
+        statusPill = u.pill("", Color.BLACK, C.LIME)
+        header.addView(statusPill)
+        root.addView(header)
 
-        section("기본")
-        switch("자동 출동 사용", prefs.enabled) {
-            prefs.enabled = it
-            if (it) MonitorService.startIfEnabled(this) else MonitorService.stop(this)
+        scroll = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false }
+        content = u.col(16, 0).apply { setPadding(u.dp(16), 0, u.dp(16), u.dp(28)) }
+        scroll.addView(content)
+        root.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+
+        nav = u.row().apply {
+            setBackgroundColor(Color.parseColor("#111111")); setPadding(u.dp(10), u.dp(8), u.dp(10), u.dp(10))
         }
-        switch("버튼 자동 클릭 (끄면 페이지만 열어줌)", prefs.autoClick) { prefs.autoClick = it }
-        switch("MMS 감시 서비스 (상단 상주 알림)", prefs.serviceEnabled) {
+        root.addView(View(this).apply { setBackgroundColor(C.STROKE) }, LinearLayout.LayoutParams(MATCH_PARENT, 1))
+        root.addView(nav)
+        setContentView(root)
+        render()
+    }
+
+    private fun renderNav() {
+        nav.removeAllViews()
+        listOf("🏠" to "홈", "⚙️" to "설정", "📋" to "기록").forEachIndexed { i, (ic, label) ->
+            val sel = i == tab
+            val item = u.col().apply {
+                gravity = Gravity.CENTER; setPadding(0, u.dp(6), 0, u.dp(6)); isClickable = true
+                background = if (sel) u.round(C.LIME_DIM, 14) else null
+                setOnClickListener { if (tab != i) { tab = i; render() } }
+            }
+            item.addView(u.text(ic, 18f).apply { gravity = Gravity.CENTER })
+            item.addView(u.text(label, 12f, if (sel) C.LIME else C.SUB, bold = sel).apply { gravity = Gravity.CENTER })
+            nav.addView(item, u.lp(0, WRAP_CONTENT, 1f, start = 4, end = 4))
+        }
+    }
+
+    private fun render(keepScroll: Boolean = false) {
+        val y = scroll.scrollY
+        content.removeAllViews()
+        updateStatus = null
+        val active = prefs.enabled
+        statusPill.text = if (active) "● 감시 중" else "○ 꺼짐"
+        statusPill.setTextColor(if (active) Color.BLACK else C.SUB)
+        statusPill.background = u.round(if (active) C.LIME else C.CARD2, 50)
+        when (tab) {
+            0 -> renderHome()
+            1 -> renderSettings()
+            else -> renderLog()
+        }
+        renderNav()
+        if (keepScroll) scroll.post { scroll.scrollTo(0, y) } else scroll.scrollTo(0, 0)
+    }
+
+    // ================= 홈 =================
+    private fun renderHome() {
+        val perms = permissionItems()
+        val okCount = perms.count { it.ok }
+
+        // 메인 상태 카드
+        val hero = u.card(content, bg = if (prefs.enabled) Color.parseColor("#141A0B") else C.CARD)
+        hero.background = u.round(if (prefs.enabled) Color.parseColor("#141A0B") else C.CARD, 22, if (prefs.enabled) Color.parseColor("#3D4D1C") else C.STROKE)
+        val top = u.row()
+        val ht = u.col()
+        ht.addView(u.text(if (prefs.enabled) "출동 감시 중" else "자동 출동 꺼짐", 24f, if (prefs.enabled) C.LIME else C.TEXT, bold = true))
+        ht.addView(u.text(
+            if (prefs.enabled) "'${prefs.keyword}' 문자가 오면 링크를 열고\n'${prefs.buttonTexts}'를 ${ClickTiming.label(prefs.clickDelayMin, prefs.clickDelayMax)} 누릅니다"
+            else "켜면 출동 문자를 자동으로 처리합니다", 13f, C.SUB), u.lp(top = 6))
+        top.addView(ht, u.lp(0, WRAP_CONTENT, 1f))
+        val sw = android.widget.Switch(this).apply {
+            isChecked = prefs.enabled; scaleX = 1.2f; scaleY = 1.2f; setPadding(u.dp(8), 0, u.dp(6), 0)
+            thumbTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(C.LIME, Color.parseColor("#BDBDBD")))
+            trackTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(C.LIME_DIM, Color.parseColor("#3A3A3A")))
+            setOnCheckedChangeListener { _, c ->
+                prefs.enabled = c
+                if (c) MonitorService.startIfEnabled(this@MainActivity) else MonitorService.stop(this@MainActivity)
+                ui.post { render(keepScroll = true) }
+            }
+        }
+        top.addView(sw)
+        hero.addView(top)
+
+        // 요약 3칸
+        val stats = u.row()
+        fun stat(label: String, value: String, good: Boolean) {
+            val b = u.col(12, 10).apply { background = u.round(Color.parseColor("#0F0F0F"), 14, C.STROKE) }
+            b.addView(u.text(label, 11f, C.MUTED))
+            b.addView(u.text(value, 14f, if (good) C.TEXT else C.ORANGE, bold = true), u.lp(top = 3))
+            stats.addView(b, u.lp(0, WRAP_CONTENT, 1f, end = 6))
+        }
+        stat("누르는 시간", ClickTiming.label(prefs.clickDelayMin, prefs.clickDelayMax).replace(" 사이 무작위", ""), true)
+        stat("알람", listOf("안 울림", "성공 시", "항상")[prefs.alarmMode.coerceIn(0, 2)], prefs.alarmMode != 0)
+        stat("권한", "$okCount/${perms.size}", okCount == perms.size)
+        (stats.getChildAt(2).layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+        hero.addView(stats, u.lp(top = 16))
+
+        // 마지막 결과
+        if (prefs.lastResult.isNotEmpty()) {
+            val c = u.card(content, "마지막 출동")
+            c.addView(u.text(prefs.lastResult, 13.5f, C.TEXT), u.lp(top = 6))
+        }
+
+        // 권한
+        val pc = u.card(content)
+        val ph = u.row()
+        ph.addView(u.text("필수 권한", 16f, C.TEXT, bold = true), u.lp(0, WRAP_CONTENT, 1f))
+        ph.addView(if (okCount == perms.size) u.pill("모두 완료", Color.BLACK, C.LIME) else u.pill("$okCount/${perms.size} 완료", C.ORANGE, Color.parseColor("#3A2A10")))
+        pc.addView(ph)
+        if (okCount == perms.size) {
+            pc.addView(u.text("문자를 받으면 화면이 꺼져 있어도 바로 실행됩니다.", 12.5f, C.SUB), u.lp(top = 6))
+        } else {
+            pc.addView(u.text("모두 허용해야 화면이 꺼져 있어도 확실하게 동작합니다.", 12.5f, C.SUB), u.lp(top = 6))
+            perms.forEach { p ->
+                val r = u.row().apply { setPadding(0, u.dp(10), 0, u.dp(10)) }
+                r.addView(u.text(if (p.ok) "✓" else "!", 14f, if (p.ok) Color.BLACK else C.RED, bold = true).apply {
+                    gravity = Gravity.CENTER; background = u.round(if (p.ok) C.LIME else C.RED_DIM, 50)
+                }, LinearLayout.LayoutParams(u.dp(26), u.dp(26)))
+                val t = u.col()
+                t.addView(u.text(p.title, 14.5f, if (p.ok) C.SUB else C.TEXT))
+                if (!p.ok && p.hint != null) t.addView(u.text(p.hint, 11.5f, C.MUTED))
+                r.addView(t, u.lp(0, WRAP_CONTENT, 1f, start = 12, end = 8))
+                if (!p.ok) r.addView(u.secondary("허용", C.LIME) { p.fix() }.apply { setPadding(u.dp(16), u.dp(8), u.dp(16), u.dp(8)) })
+                pc.addView(r)
+            }
+            if (perms.first().let { !it.ok }) {
+                pc.addView(u.text("※ 문자 권한 '허용'이 안 되거나 '제한된 설정'이 뜨면 → 아래 버튼 → 오른쪽 위 ⋮ → '제한된 설정 허용' 후 다시 허용", 11.5f, C.ORANGE), u.lp(top = 6))
+                pc.addView(u.secondary("앱 정보 열기") {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                }, u.lp(top = 8))
+            }
+        }
+
+        // 시험
+        val tc = u.card(content, "시험해보기", "실제 서버로는 아무것도 보내지 않는 앱 내장 테스트 페이지로 시험합니다.")
+        tc.addView(u.primary("▶  지금 시험") { DispatchLauncher.launch(this, TEST_URL, test = true) }, u.lp(top = 14))
+        val tr = u.row()
+        tr.addView(u.secondary("🌙 15초 후 (화면 끄고)") {
+            val exact = TestAlarmReceiver.schedule(this, 15)
+            prefs.log("15초 후 시험 예약 (정확한 알람 ${if (exact) "O" else "X — 몇 분 늦을 수 있음"})")
+            toast("15초 후 실행됩니다. 지금 화면을 끄세요.")
+        }, u.lp(0, WRAP_CONTENT, 1f, end = 6))
+        tr.addView(u.secondary("🔔 알람 소리") { alarmTest() }, u.lp(0, WRAP_CONTENT, 1f))
+        tc.addView(tr, u.lp(top = 8))
+        tc.addView(u.secondary("✉️ 문자 판별 시험", C.SUB) { parserSelfTest() }, u.lp(top = 8))
+    }
+
+    private data class Perm(val title: String, val ok: Boolean, val hint: String?, val fix: () -> Unit)
+
+    private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    private fun permissionItems(): List<Perm> {
+        val list = ArrayList<Perm>()
+        list += Perm("문자 수신/읽기", granted(Manifest.permission.RECEIVE_SMS) && granted(Manifest.permission.READ_SMS), "출동 문자 감지") {
+            requestPermissions(arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_MMS), 1)
+        }
+        if (Build.VERSION.SDK_INT >= 33) list += Perm("알림", granted(Manifest.permission.POST_NOTIFICATIONS), "결과 알림 · 알람 끄기 버튼") {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+        }
+        list += Perm("다른 앱 위에 표시", Settings.canDrawOverlays(this), "다른 앱 사용 중에도 출동 화면 띄우기") {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        }
+        if (Build.VERSION.SDK_INT >= 34) list += Perm("전체화면 알림", Notifier.canFullScreen(this), "잠금화면에서 화면 켜고 띄우기") {
+            startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName")))
+        }
+        val pm = getSystemService(PowerManager::class.java)
+        list += Perm("배터리 최적화 제외", pm.isIgnoringBatteryOptimizations(packageName), "밤사이 감시가 꺼지지 않게") {
+            @Suppress("BatteryLife")
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        }
+        return list
+    }
+
+    // ================= 설정 =================
+    private fun renderSettings() {
+        // 누르는 시간
+        u.sectionLabel(content, "출동")
+        val dc = u.card(content, "출동 누르는 시간", "버튼이 화면에 보인 뒤 얼마나 기다렸다가 누를지")
+        val presets = listOf(0f to 0f, 1f to 1f, 2f to 4f, 5f to 5f)
+        val cur = presets.indexOfFirst { it.first == prefs.clickDelayMin && it.second == prefs.clickDelayMax }.let { if (it < 0) 4 else it }
+        val custom = u.col().apply { visibility = if (cur == 4) View.VISIBLE else View.GONE }
+        u.chips(dc, listOf("즉시", "1초", "2~4초", "5초", "직접"), cur) { i ->
+            if (i < 4) {
+                prefs.clickDelayMin = presets[i].first; prefs.clickDelayMax = presets[i].second
+                custom.visibility = View.GONE
+                toast("누르는 시간: ${ClickTiming.label(prefs.clickDelayMin, prefs.clickDelayMax)}")
+            } else custom.visibility = View.VISIBLE
+        }
+        val fr = u.row()
+        val fMin = u.col(); val fMax = u.col()
+        val eMin = u.field(fMin, "최소 (초)", fmtSec(prefs.clickDelayMin), "decimal")
+        val eMax = u.field(fMax, "최대 (초)", fmtSec(prefs.clickDelayMax), "decimal")
+        fr.addView(fMin, u.lp(0, WRAP_CONTENT, 1f, end = 8)); fr.addView(fMax, u.lp(0, WRAP_CONTENT, 1f))
+        custom.addView(fr)
+        custom.addView(u.text("최소와 최대를 다르게 넣으면 그 사이에서 무작위로 정합니다 (0~60초, 예: 1.5)", 11.5f, C.MUTED), u.lp(top = 6))
+        custom.addView(u.secondary("저장", C.LIME) {
+            val a = ClickTiming.parseSec(eMin.text.toString())
+            val b = ClickTiming.parseSec(eMax.text.toString().ifBlank { eMin.text.toString() })
+            if (a == null || b == null) toast("0~60 사이 숫자로 입력하세요")
+            else { prefs.clickDelayMin = a; prefs.clickDelayMax = maxOf(a, b); toast("누르는 시간: ${ClickTiming.label(a, maxOf(a, b))}"); render(true) }
+        }, u.lp(top = 10))
+        dc.addView(custom)
+
+        val bc = u.card(content, "동작")
+        u.toggle(bc, "버튼 자동 클릭", "끄면 출동 페이지만 열어줍니다", prefs.autoClick) { prefs.autoClick = it }
+        u.toggle(bc, "MMS 감시 서비스", "장문/MMS 출동 문자 감지 (상단에 상주 알림)", prefs.serviceEnabled) {
             prefs.serviceEnabled = it
             if (it) MonitorService.startIfEnabled(this) else MonitorService.stop(this)
         }
 
-        section("필수 권한 / 설정  (모두 ✅ 가 되어야 함)")
-        permBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(permBox)
+        // 알람
+        u.sectionLabel(content, "알람")
+        val ac = u.card(content, "출동 알람", "무음·진동·방해금지 모드에서도 '알람' 볼륨으로 울립니다")
+        u.chips(ac, listOf("안 울림", "성공 시", "항상"), prefs.alarmMode.coerceIn(0, 2)) { prefs.alarmMode = it }
+        ac.addView(u.text("항상 = 마감·실패여도 울림", 11.5f, C.MUTED), u.lp(top = 6))
+        val sr = u.row().apply { setPadding(0, u.dp(14), 0, u.dp(6)) }
+        val st = u.col()
+        st.addView(u.text("알람 소리", 15f))
+        st.addView(u.text(AlarmPlayer.soundName(this), 12f, C.SUB))
+        sr.addView(st, u.lp(0, WRAP_CONTENT, 1f))
+        sr.addView(u.secondary("변경") { pickSound() }.apply { setPadding(u.dp(16), u.dp(8), u.dp(16), u.dp(8)) })
+        ac.addView(u.divider(), u.lp(MATCH_PARENT, 1, top = 10)); ac.addView(sr)
+        u.toggle(ac, "알람 볼륨 최대로", "울릴 때 알람 볼륨을 최대로 올렸다가 끄면 원래대로", prefs.alarmMaxVolume) { prefs.alarmMaxVolume = it }
+        ac.addView(u.divider())
+        ac.addView(u.text("울리는 시간", 15f), u.lp(top = 12))
+        val durs = listOf(30, 60, 180, 0)
+        u.chips(ac, listOf("30초", "1분", "3분", "끌 때까지"), durs.indexOf(prefs.alarmDurationSec).let { if (it < 0) 1 else it }) {
+            prefs.alarmDurationSec = durs[it]
+        }
+        ac.addView(u.secondary("🔔 알람 시험 (5초)") { alarmTest() }, u.lp(top = 14))
 
-        section("테스트")
-        button("① 내장 테스트 페이지로 지금 시험") {
-            DispatchLauncher.launch(this, TEST_URL, test = true)
-        }
-        button("② 15초 후 시험 (누르고 바로 화면 끄고 기다리기)") {
-            val exact = TestAlarmReceiver.schedule(this, 15)
-            prefs.log("15초 후 시험 예약 (정확한 알람 ${if (exact) "O" else "X — 몇 분 늦을 수 있음"})")
-            refreshLog()
-            toast("15초 후 실행됩니다. 지금 화면을 끄세요.")
-        }
-        button("③ 가짜 출동 문자 판별 시험") { parserSelfTest() }
-        val manual = edit("직접 열 링크 (https://nc.skons.co.kr/r/...)", "")
-        button("④ 위 링크 직접 열기 (실제로 출동 버튼을 누름!)") {
-            val u = manual.text.toString().trim()
-            if (!u.startsWith("http")) toast("링크를 입력하세요") else DispatchLauncher.launch(this, u, test = false)
-        }
-
-        section("출동 누르는 시간")
-        text("버튼이 화면에 보인 뒤 몇 초 기다렸다가 누를지 (0 = 즉시). 최소~최대를 다르게 하면 그 사이 무작위.", 12f, Color.GRAY)
-        val dMin = edit("최소 대기 (초, 예: 0 / 1.5)", fmtSec(prefs.clickDelayMin), decimal = true)
-        val dMax = edit("최대 대기 (초)", fmtSec(prefs.clickDelayMax), decimal = true)
-        val delayNow = text("현재: ${ClickTiming.label(prefs.clickDelayMin, prefs.clickDelayMax)}", 13f, lime)
-        val presets = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        col.addView(presets)
-        fun applyDelay(a: Float, b: Float) {
-            prefs.clickDelayMin = a; prefs.clickDelayMax = maxOf(a, b)
-            dMin.setText(fmtSec(prefs.clickDelayMin)); dMax.setText(fmtSec(prefs.clickDelayMax))
-            delayNow.text = "현재: ${ClickTiming.label(prefs.clickDelayMin, prefs.clickDelayMax)}"
-            toast("누르는 시간: ${ClickTiming.label(prefs.clickDelayMin, prefs.clickDelayMax)}")
-        }
-        for ((label, a, b) in listOf(Triple("즉시", 0f, 0f), Triple("1초", 1f, 1f), Triple("2~4초", 2f, 4f), Triple("5초", 5f, 5f))) {
-            presets.addView(Button(this).apply { text = label; isAllCaps = false; setOnClickListener { applyDelay(a, b) } },
-                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        }
-        button("누르는 시간 저장") {
-            val a = ClickTiming.parseSec(dMin.text.toString())
-            val b = ClickTiming.parseSec(dMax.text.toString().ifBlank { dMin.text.toString() })
-            if (a == null || b == null) toast("0~60 사이 숫자로 입력하세요") else applyDelay(a, b)
-        }
-
-        section("상세 설정")
-        val kw = edit("문자에 들어있어야 할 문구", prefs.keyword)
-        val pre = edit("링크 시작 주소", prefs.urlPrefix)
-        val btn = edit("누를 버튼 글자 (쉼표로 여러개)", prefs.buttonTexts)
-        val conf = edit("확인 팝업 버튼 글자 (쉼표)", prefs.confirmTexts)
-        val snd = edit("발신번호 제한 (비우면 모든 번호 허용, 쉼표로 여러개)", prefs.senderFilter)
-        val to = edit("버튼 찾기 최대 대기(초)", prefs.timeoutSec.toString(), number = true)
-        button("설정 저장") {
+        // 고급
+        u.sectionLabel(content, "고급")
+        val xc = u.card(content, "문자 · 버튼 조건")
+        val kw = u.field(xc, "문자에 들어있어야 할 문구", prefs.keyword)
+        val pre = u.field(xc, "링크 시작 주소", prefs.urlPrefix, "url")
+        val btn = u.field(xc, "누를 버튼 글자 (쉼표로 여러개)", prefs.buttonTexts)
+        val conf = u.field(xc, "확인 팝업 버튼 글자 (쉼표)", prefs.confirmTexts)
+        val snd = u.field(xc, "발신번호 제한 (비우면 모든 번호)", prefs.senderFilter, hint = "예: 0261232188, 15880000")
+        val to = u.field(xc, "버튼 찾기 최대 대기 (초)", prefs.timeoutSec.toString(), "number")
+        val br = u.row()
+        br.addView(u.primary("저장") {
             prefs.keyword = kw.text.toString().trim()
             prefs.urlPrefix = pre.text.toString().trim().ifEmpty { "https://nc.skons.co.kr" }
             prefs.buttonTexts = btn.text.toString().trim().ifEmpty { "출동하기" }
@@ -138,154 +319,128 @@ class MainActivity : Activity() {
             prefs.senderFilter = snd.text.toString().trim()
             prefs.timeoutSec = (to.text.toString().toIntOrNull() ?: 60).coerceIn(10, 600)
             toast("저장됨")
-        }
-        button("기본값으로 되돌리기") {
+        }, u.lp(0, WRAP_CONTENT, 1f, end = 6))
+        br.addView(u.secondary("기본값") {
             prefs.keyword = "출동 요청"; prefs.urlPrefix = "https://nc.skons.co.kr"; prefs.buttonTexts = "출동하기"
             prefs.confirmTexts = "확인,예,네"; prefs.senderFilter = ""; prefs.timeoutSec = 60
-            prefs.clickDelayMin = 0f; prefs.clickDelayMax = 0f
-            recreate()
+            render(true); toast("기본값으로 되돌림")
+        }, u.lp(0, WRAP_CONTENT, 0.6f))
+        xc.addView(br, u.lp(top = 16))
+
+        val mc = u.card(content, "링크 직접 열기", "문자 없이 출동 링크를 바로 열어 버튼을 누릅니다 (실제로 출동 신청됨!)")
+        val manual = u.field(mc, "출동 링크", "", "url", "https://nc.skons.co.kr/r/...")
+        mc.addView(u.secondary("열기", C.ORANGE) {
+            val s = manual.text.toString().trim()
+            if (!s.startsWith("http")) toast("링크를 입력하세요") else DispatchLauncher.launch(this, s, test = false)
+        }, u.lp(top = 10))
+
+        // 업데이트
+        u.sectionLabel(content, "앱")
+        val uc = u.card(content, "업데이트")
+        updateStatus = u.text("현재 v${BuildConfig.VERSION_NAME}", 13f, C.SUB).also { uc.addView(it, u.lp(top = 6)) }
+        uc.addView(u.secondary("업데이트 확인") { checkUpdate(true) }, u.lp(top = 10))
+    }
+
+    // ================= 기록 =================
+    private fun renderLog() {
+        val lc = u.card(content)
+        val h = u.row()
+        h.addView(u.text("기록", 16f, C.TEXT, bold = true), u.lp(0, WRAP_CONTENT, 1f))
+        h.addView(u.secondary("지우기", C.SUB) { prefs.clearLogs(); render() }.apply { setPadding(u.dp(14), u.dp(6), u.dp(14), u.dp(6)) })
+        lc.addView(h)
+        lc.addView(u.text("상태: ${DispatchLauncher.deviceState(this)}", 11f, C.MUTED), u.lp(top = 8))
+        val logs = prefs.logs().take(150)
+        if (logs.isEmpty()) { lc.addView(u.text("(기록 없음)", 13f, C.MUTED), u.lp(top = 14)); return }
+        val sb = SpannableStringBuilder()
+        for (line in logs) {
+            val start = sb.length
+            sb.append(line).append("\n\n")
+            val color = when {
+                line.contains("✅") -> C.LIME
+                line.contains("⚠️") || line.contains("실패") || line.contains("오류") -> C.ORANGE
+                line.contains("감지") || line.contains("버튼 발견") -> Color.parseColor("#8FD3FF")
+                else -> Color.parseColor("#C8C8C8")
+            }
+            sb.setSpan(ForegroundColorSpan(color), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-
-        section("업데이트")
-        updateStatus = text("현재 버전 v${BuildConfig.VERSION_NAME} (저장소: ${BuildConfig.UPDATE_REPO})", 13f, Color.LTGRAY)
-        button("업데이트 확인") { checkUpdate(true) }
-
-        section("기록")
-        button("기록 지우기") { prefs.clearLogs(); refreshLog() }
-        logView = text("", 12f, Color.LTGRAY).apply { typeface = Typeface.MONOSPACE; setTextIsSelectable(true) }
+        lc.addView(u.text(sb, 12f).apply { typeface = Typeface.MONOSPACE; setTextIsSelectable(true) }, u.lp(top = 12))
     }
 
-    private fun text(s: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
-        text = s; textSize = size; setTextColor(color); setPadding(0, 8, 0, 8)
-        if (bold) typeface = Typeface.DEFAULT_BOLD
-        col.addView(this)
-    }
-
-    private fun section(s: String) = text(s, 17f, Color.WHITE, bold = true).apply { setPadding(0, 40, 0, 8) }
-
-    private fun switch(label: String, on: Boolean, f: (Boolean) -> Unit) = Switch(this).apply {
-        text = label; isChecked = on; setTextColor(Color.WHITE); textSize = 15f; setPadding(0, 16, 0, 16)
-        setOnCheckedChangeListener { _, c -> f(c) }
-        col.addView(this, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-    }
-
-    private fun button(label: String, parent: LinearLayout = col, f: () -> Unit) = Button(this).apply {
-        text = label; isAllCaps = false; setOnClickListener { f() }
-        parent.addView(this, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-    }
-
+    // ================= 동작 =================
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
     private fun fmtSec(f: Float) = if (f % 1f == 0f) f.toInt().toString() else f.toString()
 
-    private fun edit(hint: String, value: String, number: Boolean = false, decimal: Boolean = false): EditText {
-        text(hint, 12f, Color.GRAY)
-        return EditText(this).apply {
-            setText(value); setTextColor(Color.WHITE); setHintTextColor(Color.DKGRAY); this.hint = hint
-            inputType = when {
-                decimal -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-                number -> InputType.TYPE_CLASS_NUMBER
-                else -> InputType.TYPE_CLASS_TEXT
-            }
-            col.addView(this, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        }
+    private fun alarmTest() {
+        if (AlarmPlayer.isRinging) { AlarmPlayer.stop(this); return }
+        AlarmPlayer.start(this, durationSec = 5)
+        toast("5초간 알람이 울립니다 (알림의 '알람 끄기'로도 끌 수 있음)")
     }
 
-    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
-
-    // ---------- 권한 ----------
-    private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
-
-    private fun refreshPermissions() {
-        permBox.removeAllViews()
-        val smsOk = granted(Manifest.permission.RECEIVE_SMS) && granted(Manifest.permission.READ_SMS)
-        permRow("문자 수신/읽기 권한", smsOk) {
-            requestPermissions(arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_MMS), 1)
-        }
-        if (!smsOk) {
-            permBox.addView(TextView(this).apply {
-                text = "※ '허용'을 눌러도 창이 안 뜨거나 '제한된 설정'이라고 나오면: 아래 버튼 → 앱 정보 → 오른쪽 위 ⋮ → '제한된 설정 허용' 후 다시 '허용'"
-                setTextColor(Color.rgb(255, 200, 120)); textSize = 12f
-            })
-            permBox.addView(Button(this).apply {
-                text = "앱 정보 열기 (제한된 설정 허용)"; isAllCaps = false
-                setOnClickListener { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
-            })
-        }
-        if (Build.VERSION.SDK_INT >= 33) {
-            permRow("알림 권한", granted(Manifest.permission.POST_NOTIFICATIONS)) {
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
-            }
-        }
-        permRow("다른 앱 위에 표시 (백그라운드에서 화면 띄우기)", Settings.canDrawOverlays(this)) {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-        }
-        if (Build.VERSION.SDK_INT >= 34) {
-            permRow("전체화면 알림 (잠금화면에서 띄우기)", Notifier.canFullScreen(this)) {
-                startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName")))
-            }
-        }
-        val pm = getSystemService(PowerManager::class.java)
-        permRow("배터리 최적화 제외 (절전 시 꺼짐 방지)", pm.isIgnoringBatteryOptimizations(packageName)) {
-            @Suppress("BatteryLife")
-            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
-        }
+    private fun pickSound() {
+        startActivityForResult(Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM or RingtoneManager.TYPE_RINGTONE)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "출동 알람 소리")
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, AlarmPlayer.defaultSound())
+            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, AlarmPlayer.soundUri(this@MainActivity))
+        }, REQ_SOUND)
     }
 
-    private fun permRow(label: String, ok: Boolean, fix: () -> Unit) {
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        row.addView(TextView(this).apply {
-            text = (if (ok) "✅ " else "❌ ") + label; setTextColor(if (ok) lime else Color.rgb(255, 120, 120)); textSize = 14f
-        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        if (!ok) row.addView(Button(this).apply { text = "허용"; setOnClickListener { fix() } })
-        permBox.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_SOUND && resultCode == RESULT_OK) {
+            @Suppress("DEPRECATION")
+            val uri = data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            prefs.alarmSound = uri?.toString() ?: ""
+            render(true)
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        refreshPermissions()
+        render(true)
         MonitorService.stop(this)
         MonitorService.startIfEnabled(this) // 권한 얻은 뒤 감시 재등록
     }
 
-    // ---------- 기능 ----------
     private fun parserSelfTest() {
         val samples = listOf(
             "01061232188" to "출동 요청: https://nc.skons.co.kr/r/Glk9CtkGhm",
             "0212345678" to "[Web발신]\n출동 요청: https://nc.skons.co.kr/r/Abc123",
-            "0261232188" to "[Web발신]\n주소 : 강원 고성군\n내용 : 종말주 중계기 스파크 확인요청",
+            "0261232188" to "[Web발신]\n주소 : 강원 ○○군\n내용 : 중계기 확인요청",
             "0261232188" to "출동 요청: https://nc.skons.co.kr.evil.com/r/x",
         )
         val sb = StringBuilder()
         for ((from, body) in samples) {
             val r = MessageParser.extractDispatchUrl(body, from, prefs.rules())
-            sb.append(if (r != null) "✅ 실행 → $r" else "⛔ 무시").append("  ←  ").append(body.replace("\n", " ").take(40)).append("\n")
+            sb.append(if (r != null) "✓ 실행 → $r" else "✗ 무시").append("  ←  ").append(body.replace("\n", " ").take(36)).append("\n")
         }
-        prefs.log("판별 시험:\n$sb")
-        refreshLog()
-        toast("판별 결과를 아래 기록에서 확인하세요")
+        prefs.log("문자 판별 시험:\n$sb")
+        tab = 2; render()
     }
 
     private fun checkUpdate(interactive: Boolean) {
-        updateStatus.text = "확인 중…"
+        updateStatus?.text = "확인 중…"
         Thread {
             val r = try { Updater.fetchLatest() } catch (e: Exception) { null }
             ui.post {
+                val st = updateStatus
                 when {
-                    r == null -> updateStatus.text = "업데이트 정보를 가져오지 못했습니다 (현재 v${BuildConfig.VERSION_NAME})"
-                    !Updater.isNewer(r) -> updateStatus.text = "최신 버전입니다 (v${BuildConfig.VERSION_NAME})"
+                    r == null -> st?.text = "업데이트 정보를 가져오지 못했습니다 (현재 v${BuildConfig.VERSION_NAME})"
+                    !Updater.isNewer(r) -> st?.text = "✓ 최신 버전입니다 (v${BuildConfig.VERSION_NAME})"
                     else -> {
-                        updateStatus.text = "새 버전 ${r.version} 다운로드 중…\n${r.notes.take(300)}"
-                        if (interactive) Updater.downloadAndInstall(this, r) { s -> updateStatus.text = s }
+                        st?.text = "새 버전 ${r.version} 다운로드 중…"
+                        if (interactive) Updater.downloadAndInstall(this, r) { s -> updateStatus?.text = s }
                     }
                 }
             }
         }.start()
     }
 
-    private fun refreshLog() {
-        logView.text = prefs.logs().take(80).joinToString("\n").ifEmpty { "(기록 없음)" }
-    }
-
     companion object {
         const val TEST_URL = "file:///android_asset/test_dispatch.html"
+        private const val REQ_SOUND = 11
     }
 }

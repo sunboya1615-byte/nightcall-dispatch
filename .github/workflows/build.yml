@@ -78,6 +78,11 @@ jobs:
           name: nightcall-apk
           path: dist/*.apk
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: app/build/screens/*.png
+
       - name: 릴리즈 생성 (앱 업데이트용)
         if: steps.ver.outputs.release == 'true'
         uses: softprops/action-gh-release@v2

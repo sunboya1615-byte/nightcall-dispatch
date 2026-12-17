@@ -15,11 +15,13 @@ object Notifier {
     const val CH_RESULT = "result"
     const val CH_SERVICE = "service"
     const val CH_UPDATE = "update"
+    const val CH_ALARM = "alarm_ctl"
 
     const val ID_SERVICE = 1
     const val ID_DISPATCH = 2
     const val ID_RESULT = 3
     const val ID_UPDATE = 4
+    const val ID_ALARM = 6
 
     fun ensureChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -35,6 +37,10 @@ object Notifier {
         })
         nm.createNotificationChannel(NotificationChannel(CH_SERVICE, "문자 감시 중", NotificationManager.IMPORTANCE_MIN))
         nm.createNotificationChannel(NotificationChannel(CH_UPDATE, "앱 업데이트", NotificationManager.IMPORTANCE_DEFAULT))
+        // 알람 소리는 AlarmPlayer 가 직접 재생 → 이 채널은 '끄기' 버튼용 (무음)
+        nm.createNotificationChannel(NotificationChannel(CH_ALARM, "출동 알람 끄기", NotificationManager.IMPORTANCE_HIGH).apply {
+            setSound(null, null); enableVibration(false)
+        })
     }
 
     fun builder(ctx: Context, channel: String): Notification.Builder {
