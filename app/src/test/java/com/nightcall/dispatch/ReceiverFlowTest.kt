@@ -1,5 +1,6 @@
 package com.nightcall.dispatch
 
+import android.app.AlarmManager
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Intent
@@ -90,5 +91,27 @@ class ReceiverFlowTest {
     @Test fun `번호가 바뀌어도 실행`() {
         SmsReceiver().onReceive(app, smsIntent("0215880000", "출동 요청: https://nc.skons.co.kr/r/NewNum"))
         assertEquals("https://nc.skons.co.kr/r/NewNum", shadowOf(app).nextStartedActivity.getStringExtra(DispatchActivity.EXTRA_URL))
+    }
+
+    @Test fun `화면꺼짐 시험은 폰을 깨우는 시스템 알람으로 예약되고 울리면 출동 화면 실행`() {
+        TestAlarmReceiver.schedule(app, 15)
+        val am = shadowOf(app.getSystemService(AlarmManager::class.java))
+        val alarm = am.nextScheduledAlarm!!
+        assertNotNull("알람이 예약되어야 함", alarm)
+        assertEquals("CPU 를 깨우는 알람이어야 함", AlarmManager.ELAPSED_REALTIME_WAKEUP, alarm.type)
+        // 알람이 울린 상황 재현
+        val fired = shadowOf(alarm.operation).savedIntent
+        TestAlarmReceiver().onReceive(app, fired)
+        val started = shadowOf(app).nextStartedActivity
+        assertEquals(DispatchActivity::class.java.name, started.component!!.className)
+        assertEquals(MainActivity.TEST_URL, started.getStringExtra(DispatchActivity.EXTRA_URL))
+        assertTrue(Prefs(app).logs().any { it.contains("시험 알람 도착") })
+    }
+
+    @Test fun `누르는 시간 설정 저장`() {
+        val p = Prefs(app)
+        p.clickDelayMin = 1.5f; p.clickDelayMax = 3f
+        assertEquals(1.5f, Prefs(app).clickDelayMin)
+        assertEquals(3f, Prefs(app).clickDelayMax)
     }
 }

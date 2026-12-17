@@ -62,6 +62,7 @@ jobs:
           npm ci || npm install
           npx playwright install --with-deps chromium
           node run.js
+          node run.js --screen-off
 
       - name: APK 빌드
         env:

@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -63,6 +64,9 @@ class DispatchActivity : Activity() {
     private var confirmClicks = 0
     private var dialogsAccepted = 0
     private var runId = 0
+    private var clickAt = 0L       // 버튼을 누를 시각 (elapsedRealtime), 0=아직 버튼 못봄
+    private var resumed = false
+    private var cpuLock: PowerManager.WakeLock? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,7 +74,19 @@ class DispatchActivity : Activity() {
         clickerJs = assets.open("clicker.js").bufferedReader().use { it.readText() }
         wakeScreen()
         buildUi()
+        log("출동 화면 열림 (${DispatchLauncher.deviceState(this)})")
         handleIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        web.onResume(); web.resumeTimers()
+    }
+
+    override fun onPause() {
+        resumed = false
+        super.onPause() // WebView 는 일부러 멈추지 않음 (화면 꺼져도 계속 진행)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -88,6 +104,19 @@ class DispatchActivity : Activity() {
     }
 
     private fun wakeScreen() {
+        val pm = getSystemService(PowerManager::class.java)
+        try {
+            // 출동 처리 끝날 때까지 CPU 유지 (화면 꺼져도 타이머가 멈추지 않게)
+            cpuLock?.let { if (it.isHeld) it.release() }
+            cpuLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nightcall:run").apply {
+                setReferenceCounted(false); acquire(10 * 60 * 1000L)
+            }
+            if (!pm.isInteractive) {
+                @Suppress("DEPRECATION")
+                pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "nightcall:screen")
+                    .acquire(20_000)
+            }
+        } catch (_: Exception) {}
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -173,7 +202,9 @@ class DispatchActivity : Activity() {
         startedAt = SystemClock.elapsedRealtime()
         lastLoadAt = startedAt
         reloads = 0; attempts = 0; goneCount = 0; confirmClicks = 0; dialogsAccepted = 0
-        lastAttemptAt = 0; verifyStartedAt = 0
+        lastAttemptAt = 0; verifyStartedAt = 0; clickAt = 0
+        try { cpuLock?.acquire(10 * 60 * 1000L) } catch (_: Exception) {}
+        web.onResume(); web.resumeTimers()
         setStatus("${if (test) "[테스트] " else ""}출동 페이지 여는 중…\n$url")
         web.loadUrl(url)
         val id = runId
@@ -200,7 +231,7 @@ class DispatchActivity : Activity() {
     // ----- 메인 루프 -----
     private fun tick(id: Int) {
         if (id != runId || isFinishing || phase == Phase.DONE) return
-        val timeout = prefs.timeoutSec * 1000L
+        val timeout = prefs.timeoutSec * 1000L + (prefs.clickDelayMax * 1000).toLong()
         if (elapsed() > timeout) {
             js("__NC.state()") { st ->
                 val closed = st?.optBoolean("closed") == true
@@ -224,8 +255,19 @@ class DispatchActivity : Activity() {
                         finish(true, "출동 버튼을 찾았습니다 (자동 클릭 꺼짐 — 직접 눌러주세요)", null, keepOpen = true)
                         return@js
                     }
-                    setStatus("버튼 발견: '${r.optString("text")}' → 터치!")
-                    log("버튼 발견 <${r.optString("tag")}> '${r.optString("text")}' (${elapsed()}ms)")
+                    val now = SystemClock.elapsedRealtime()
+                    if (clickAt == 0L) {
+                        val d = ClickTiming.pickDelayMs(prefs.clickDelayMin, prefs.clickDelayMax)
+                        clickAt = now + d
+                        log("버튼 발견 <${r.optString("tag")}> '${r.optString("text")}' (${elapsed()}ms)" +
+                            if (d > 0) " → %.1f초 후 누름".format(d / 1000.0) else "")
+                    }
+                    val remain = clickAt - now
+                    if (remain > 0) {
+                        setStatus("버튼 발견 — %.1f초 후 누릅니다".format(remain / 1000.0))
+                        ui.postDelayed({ tick(id) }, minOf(remain, 200L)); return@js
+                    }
+                    setStatus("'${r.optString("text")}' 누름!")
                     clickAttempt(r)
                     phase = Phase.VERIFYING
                     verifyStartedAt = SystemClock.elapsedRealtime()
@@ -256,11 +298,14 @@ class DispatchActivity : Activity() {
         }
     }
 
-    /** attempts: 1=실제터치, 2=JS클릭, 3=실제터치 */
+    /** 화면이 보일 때: 1=실제터치, 2=JS클릭, 3=실제터치 / 화면이 꺼져 있을 때: 1=JS클릭, 2=실제터치, 3=JS클릭 */
     private fun clickAttempt(r: JSONObject) {
         attempts++
         lastAttemptAt = SystemClock.elapsedRealtime()
-        if (attempts == 2 || !r.optBoolean("hit", true)) {
+        val visible = resumed && getSystemService(PowerManager::class.java).isInteractive
+        val useJs = if (visible) attempts == 2 else attempts != 2
+        if (!visible && attempts == 1) log("화면이 꺼져/가려져 있어 스크립트 클릭 먼저 시도")
+        if (useJs || !r.optBoolean("hit", true)) {
             js("__NC.jsClick('main', ${cfgJson()})") { log("스크립트 클릭 실행 (시도 $attempts)") }
         } else {
             nativeTap(r)
@@ -335,6 +380,8 @@ class DispatchActivity : Activity() {
             val v = getSystemService(Vibrator::class.java)
             v.vibrate(VibrationEffect.createWaveform(if (ok) longArrayOf(0, 300, 150, 300) else longArrayOf(0, 900), -1))
         } catch (_: Exception) {}
+        val doneRun = runId
+        ui.postDelayed({ if (doneRun == runId) try { cpuLock?.let { if (it.isHeld) it.release() } } catch (_: Exception) {} }, 30_000)
         if (!keepOpen) ui.postDelayed({ finish() }, 5000)
     }
 
@@ -343,6 +390,7 @@ class DispatchActivity : Activity() {
 
     override fun onDestroy() {
         runId++
+        try { cpuLock?.let { if (it.isHeld) it.release() } } catch (_: Exception) {}
         ui.removeCallbacksAndMessages(null)
         web.destroy()
         super.onDestroy()

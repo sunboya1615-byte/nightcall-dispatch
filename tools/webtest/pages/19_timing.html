@@ -1,0 +1,5 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="background:#111;color:#eee">
+<h2>누르는 시간 측정</h2><div id="slot"></div>
+<script>setTimeout(function(){var b=document.createElement('button');b.textContent='출동하기';b.style.cssText='padding:20px;width:100%';
+document.getElementById('slot').appendChild(b);var shown=Date.now();document.body.setAttribute('data-shown',shown);
+b.onclick=function(e){var w=Date.now()-shown;this.remove();document.body.setAttribute('data-result','clicked:'+(e.isTrusted?'trusted':'synthetic'));document.body.setAttribute('data-wait',w)}},1000)</script></body></html>

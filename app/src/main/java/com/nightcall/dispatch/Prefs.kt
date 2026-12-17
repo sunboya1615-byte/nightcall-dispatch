@@ -47,6 +47,15 @@ class Prefs(context: Context) {
         get() = sp.getInt("timeoutSec", 60)
         set(v) = sp.edit().putInt("timeoutSec", v).apply()
 
+    /** 버튼이 보인 뒤 누르기까지 대기 (초, 최소~최대 무작위) */
+    var clickDelayMin: Float
+        get() = sp.getFloat("clickDelayMin", 0f)
+        set(v) = sp.edit().putFloat("clickDelayMin", v).apply()
+
+    var clickDelayMax: Float
+        get() = sp.getFloat("clickDelayMax", 0f)
+        set(v) = sp.edit().putFloat("clickDelayMax", v).apply()
+
     var lastUpdateCheck: Long
         get() = sp.getLong("lastUpdateCheck", 0)
         set(v) = sp.edit().putLong("lastUpdateCheck", v).apply()

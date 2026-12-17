@@ -66,6 +66,7 @@ class MainActivity : Activity() {
 
         text("출동 자동응답", 26f, lime, bold = true)
         text("v${BuildConfig.VERSION_NAME} · '${prefs.keyword}' + ${prefs.urlPrefix} 문자가 오면 링크를 열고 '${prefs.buttonTexts}' 버튼을 누릅니다", 13f, Color.GRAY)
+        text("상태: ${DispatchLauncher.deviceState(this)}", 11f, Color.DKGRAY)
 
         section("기본")
         switch("자동 출동 사용", prefs.enabled) {
@@ -86,15 +87,40 @@ class MainActivity : Activity() {
         button("① 내장 테스트 페이지로 지금 시험") {
             DispatchLauncher.launch(this, TEST_URL, test = true)
         }
-        button("② 10초 후 시험 (누르고 화면 끈 상태로 기다려보기)") {
-            toast("10초 후 실행됩니다. 화면을 꺼보세요.")
-            ui.postDelayed({ DispatchLauncher.launch(applicationContext, TEST_URL, test = true) }, 10_000)
+        button("② 15초 후 시험 (누르고 바로 화면 끄고 기다리기)") {
+            val exact = TestAlarmReceiver.schedule(this, 15)
+            prefs.log("15초 후 시험 예약 (정확한 알람 ${if (exact) "O" else "X — 몇 분 늦을 수 있음"})")
+            refreshLog()
+            toast("15초 후 실행됩니다. 지금 화면을 끄세요.")
         }
         button("③ 가짜 출동 문자 판별 시험") { parserSelfTest() }
         val manual = edit("직접 열 링크 (https://nc.skons.co.kr/r/...)", "")
         button("④ 위 링크 직접 열기 (실제로 출동 버튼을 누름!)") {
             val u = manual.text.toString().trim()
             if (!u.startsWith("http")) toast("링크를 입력하세요") else DispatchLauncher.launch(this, u, test = false)
+        }
+
+        section("출동 누르는 시간")
+        text("버튼이 화면에 보인 뒤 몇 초 기다렸다가 누를지 (0 = 즉시). 최소~최대를 다르게 하면 그 사이 무작위.", 12f, Color.GRAY)
+        val dMin = edit("최소 대기 (초, 예: 0 / 1.5)", fmtSec(prefs.clickDelayMin), decimal = true)
+        val dMax = edit("최대 대기 (초)", fmtSec(prefs.clickDelayMax), decimal = true)
+        val delayNow = text("현재: ${ClickTiming.label(prefs.clickDelayMin, prefs.clickDelayMax)}", 13f, lime)
+        val presets = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        col.addView(presets)
+        fun applyDelay(a: Float, b: Float) {
+            prefs.clickDelayMin = a; prefs.clickDelayMax = maxOf(a, b)
+            dMin.setText(fmtSec(prefs.clickDelayMin)); dMax.setText(fmtSec(prefs.clickDelayMax))
+            delayNow.text = "현재: ${ClickTiming.label(prefs.clickDelayMin, prefs.clickDelayMax)}"
+            toast("누르는 시간: ${ClickTiming.label(prefs.clickDelayMin, prefs.clickDelayMax)}")
+        }
+        for ((label, a, b) in listOf(Triple("즉시", 0f, 0f), Triple("1초", 1f, 1f), Triple("2~4초", 2f, 4f), Triple("5초", 5f, 5f))) {
+            presets.addView(Button(this).apply { text = label; isAllCaps = false; setOnClickListener { applyDelay(a, b) } },
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        button("누르는 시간 저장") {
+            val a = ClickTiming.parseSec(dMin.text.toString())
+            val b = ClickTiming.parseSec(dMax.text.toString().ifBlank { dMin.text.toString() })
+            if (a == null || b == null) toast("0~60 사이 숫자로 입력하세요") else applyDelay(a, b)
         }
 
         section("상세 설정")
@@ -116,6 +142,7 @@ class MainActivity : Activity() {
         button("기본값으로 되돌리기") {
             prefs.keyword = "출동 요청"; prefs.urlPrefix = "https://nc.skons.co.kr"; prefs.buttonTexts = "출동하기"
             prefs.confirmTexts = "확인,예,네"; prefs.senderFilter = ""; prefs.timeoutSec = 60
+            prefs.clickDelayMin = 0f; prefs.clickDelayMax = 0f
             recreate()
         }
 
@@ -147,11 +174,17 @@ class MainActivity : Activity() {
         parent.addView(this, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
 
-    private fun edit(hint: String, value: String, number: Boolean = false): EditText {
+    private fun fmtSec(f: Float) = if (f % 1f == 0f) f.toInt().toString() else f.toString()
+
+    private fun edit(hint: String, value: String, number: Boolean = false, decimal: Boolean = false): EditText {
         text(hint, 12f, Color.GRAY)
         return EditText(this).apply {
             setText(value); setTextColor(Color.WHITE); setHintTextColor(Color.DKGRAY); this.hint = hint
-            inputType = if (number) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT
+            inputType = when {
+                decimal -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                number -> InputType.TYPE_CLASS_NUMBER
+                else -> InputType.TYPE_CLASS_TEXT
+            }
             col.addView(this, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
     }

@@ -27,23 +27,26 @@ function serve() {
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-async function runEngine(page, url, timeoutSec, log) {
+async function runEngine(page, url, timeoutSec, log, opt = {}) {
+  const visible = opt.visible !== false, dMin = opt.delayMin || 0, dMax = Math.max(opt.delayMax || 0, dMin);
   const js = async expr => {
     try { return await page.evaluate(`(function(){try{${CLICKER};return ${expr};}catch(e){return {error:String(e)};}})()`); }
     catch (e) { return null; } // 페이지 이동 중
   };
   const cfg = JSON.stringify(CFG);
   const t0 = Date.now(); let lastLoad = t0, reloads = 0, attempts = 0, lastAttempt = 0, gone = 0, confirms = 0;
-  let phase = 'SEARCHING';
+  let phase = 'SEARCHING'; let clickAt = 0;
   const tap = async r => { await page.touchscreen.tap(r.x, r.y); };
   const attempt = async r => {
     attempts++; lastAttempt = Date.now();
-    if (attempts === 2 || r.hit === false) { await js(`__NC.jsClick('main', ${cfg})`); log(`  스크립트 클릭 (시도 ${attempts})`); }
+    // DispatchActivity.clickAttempt 와 동일: 화면 보임=터치,JS,터치 / 화면 꺼짐=JS,터치,JS
+    const useJs = visible ? attempts === 2 : attempts !== 2;
+    if (useJs || r.hit === false) { await js(`__NC.jsClick('main', ${cfg})`); log(`  스크립트 클릭 (시도 ${attempts})`); }
     else { await tap(r); log(`  터치 (${r.x.toFixed(0)},${r.y.toFixed(0)}) <${r.tag}> '${r.text}' (시도 ${attempts})`); }
   };
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   while (true) {
-    if (Date.now() - t0 > timeoutSec * 1000) {
+    if (Date.now() - t0 > timeoutSec * 1000 + dMax * 1000) {
       const st = await js('__NC.state()');
       return { ok: false, msg: st && st.closed ? '이미 마감' : '시간 초과', ms: Date.now() - t0 };
     }
@@ -51,6 +54,8 @@ async function runEngine(page, url, timeoutSec, log) {
       const r = await js(`__NC.find('main', ${cfg})`);
       if (!r) { await sleep(400); continue; }
       if (r.found && !r.disabled) {
+        if (!clickAt) { const d = Math.round((dMin + Math.random() * (dMax - dMin)) * 1000); clickAt = Date.now() + d; if (d) log(`  버튼 발견 → ${d}ms 후 누름`); }
+        if (Date.now() < clickAt) { await sleep(Math.min(clickAt - Date.now(), 200)); continue; }
         await attempt(r); phase = 'VERIFYING'; await sleep(700); continue;
       }
       if (r.found) { await sleep(250); continue; }
@@ -97,6 +102,9 @@ const CASES = [
   ['16_pointer_only_div', 'ok', b => b.result === 'clicked:pointer-trusted'],
   ['17_covered_by_overlay', 'ok', b => b.result === 'clicked:synthetic'],
   ['18_disable_while_processing', 'ok', b => b.result?.startsWith('clicked') && b.count === '1'],
+  ['19_timing', 'ok', b => b.result?.startsWith('clicked') && +b.wait < 900, { name: '즉시' }],
+  ['19_timing', 'ok', b => b.result?.startsWith('clicked') && +b.wait >= 2000 && +b.wait < 2900, { delayMin: 2, delayMax: 2, name: '2초 고정' }],
+  ['19_timing', 'ok', b => b.result?.startsWith('clicked') && +b.wait >= 3000 && +b.wait < 5900, { delayMin: 3, delayMax: 5, name: '3~5초 무작위' }],
 ];
 
 (async () => {
@@ -104,26 +112,28 @@ const CASES = [
   const browser = await chromium.launch();
   const only = process.argv[2];
   const rows = []; let pass = 0;
-  for (const [name, expect, check] of CASES) {
-    if (only && !name.includes(only)) continue;
+  const hidden = process.argv.includes('--screen-off');
+  for (const [name, expect, check, copt = {}] of CASES) {
+    if (only && !only.startsWith('--') && !name.includes(only)) continue;
+    const opt = { ...copt, visible: !hidden };
     const ctx = await browser.newContext({ ...devices['Galaxy S9+'], locale: 'ko-KR' });
     const page = await ctx.newPage();
     page.on('dialog', d => { console.log(`  확인창 자동승인: "${d.message()}"`); d.accept(); });
-    console.log(`▶ ${name}`);
-    const r = await runEngine(page, `http://127.0.0.1:${port}/pages/${name}.html`, name === '09_closed_like_screenshot' ? 20 : 30, s => console.log(s));
+    console.log(`▶ ${name}${copt.name ? ' [' + copt.name + ']' : ''}${hidden ? ' (화면꺼짐 순서)' : ''}`);
+    const r = await runEngine(page, `http://127.0.0.1:${port}/pages/${name}.html`, name === '09_closed_like_screenshot' ? 20 : 30, s => console.log(s), opt);
     await sleep(300);
     const b = await page.evaluate(() => ({ result: document.body.getAttribute('data-result'), bad: document.body.getAttribute('data-bad'),
-      cancel: document.body.getAttribute('data-cancel'), count: document.body.getAttribute('data-count') })).catch(() => ({}));
+      cancel: document.body.getAttribute('data-cancel'), count: document.body.getAttribute('data-count'), wait: document.body.getAttribute('data-wait') })).catch(() => ({}));
     const good = (r.ok ? 'ok' : 'fail') === expect && check(b);
     if (good) pass++;
     fs.mkdirSync(path.join(ROOT, 'out'), { recursive: true });
-    await page.screenshot({ path: path.join(ROOT, 'out', name + '.png') });
+    await page.screenshot({ path: path.join(ROOT, 'out', name + (copt.name ? '_' + rows.length : '') + (hidden ? '_off' : '') + '.png') });
     console.log(`  → 엔진결과: ${r.ok ? '성공' : '실패'}(${r.msg}, ${(r.ms / 1000).toFixed(1)}s) | 페이지상태: ${JSON.stringify(b)} | ${good ? 'PASS' : 'FAIL'}`);
-    rows.push({ name, engine: r.msg, sec: (r.ms / 1000).toFixed(1), page: b.result || (b.bad ? 'BAD:' + b.bad : '-'), verdict: good ? 'PASS' : 'FAIL' });
+    rows.push({ name: name + (copt.name ? ' [' + copt.name + ']' : ''), engine: r.msg, sec: (r.ms / 1000).toFixed(1), page: b.result || (b.bad ? 'BAD:' + b.bad : '-'), verdict: good ? 'PASS' : 'FAIL' });
     await ctx.close();
   }
   await browser.close(); server.close();
   console.log(`\n결과: ${pass}/${rows.length} PASS`);
-  fs.writeFileSync(path.join(ROOT, 'out', 'results.json'), JSON.stringify(rows, null, 1));
+  fs.writeFileSync(path.join(ROOT, 'out', hidden ? 'results_screen_off.json' : 'results.json'), JSON.stringify(rows, null, 1));
   process.exit(pass === rows.length ? 0 : 1);
 })();

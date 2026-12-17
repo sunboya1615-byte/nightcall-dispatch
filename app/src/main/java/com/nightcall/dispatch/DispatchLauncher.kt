@@ -4,7 +4,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.app.KeyguardManager
 import android.os.PowerManager
+import android.provider.Settings
 
 object DispatchLauncher {
 
@@ -14,9 +16,19 @@ object DispatchLauncher {
         if (!prefs.enabled) return false
         val url = MessageParser.extractDispatchUrl(body, sender, prefs.rules()) ?: return false
         if (!prefs.markProcessed(url)) return false // 이미 처리한 링크 (SMS/MMS 감시 중복 방지)
-        prefs.log("[$source] 출동 문자 감지 (발신 ${sender ?: "?"}) → $url")
+        prefs.log("[$source] 출동 문자 감지 (발신 ${sender ?: "?"}) → $url | ${deviceState(ctx)}")
         launch(ctx, url, test = false)
         return true
+    }
+
+    /** 진단용: 화면/잠금/권한 상태 한 줄 */
+    fun deviceState(ctx: Context): String {
+        val pm = ctx.getSystemService(PowerManager::class.java)
+        val km = ctx.getSystemService(KeyguardManager::class.java)
+        fun yn(b: Boolean) = if (b) "O" else "X"
+        return "화면켜짐${yn(pm.isInteractive)} 잠금${yn(km.isKeyguardLocked)} 절전모드${yn(pm.isDeviceIdleMode)} " +
+            "위에표시${yn(Settings.canDrawOverlays(ctx))} 전체화면알림${yn(Notifier.canFullScreen(ctx))} " +
+            "배터리예외${yn(pm.isIgnoringBatteryOptimizations(ctx.packageName))}"
     }
 
     fun launch(ctx: Context, url: String, test: Boolean) {
@@ -30,6 +42,8 @@ object DispatchLauncher {
                 "nightcall:dispatch"
             )
             wl.acquire(15_000)
+            // 화면 켜기가 막힌 기기에서도 페이지 로딩 동안 CPU 가 잠들지 않게
+            pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nightcall:launch").acquire(30_000)
         } catch (e: Exception) { /* ignore */ }
 
         val intent = DispatchActivity.intent(app, url, test)
