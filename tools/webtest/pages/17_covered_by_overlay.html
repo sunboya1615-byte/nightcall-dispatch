@@ -1,0 +1,3 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="background:#111;color:#eee"><h2>투명 레이어가 버튼을 덮음</h2><button id="b" style="padding:20px;width:100%">출동하기</button>
+<div style="position:absolute;left:0;top:0;width:100%;height:400px;background:transparent" onclick="document.body.setAttribute('data-bad','overlay')"></div>
+<script>document.getElementById('b').onclick=function(e){this.remove();document.body.setAttribute('data-result','clicked:'+(e.isTrusted?'trusted':'synthetic'))}</script></body></html>

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>출동 테스트 페이지</title>
+<style>
+  body { background:#0b0b0b; color:#eee; font-family:sans-serif; margin:0; padding:16px; }
+  .card { border:1px solid #333; border-radius:18px; padding:20px; margin-top:40px; background:#161616; }
+  h1 { font-size:34px; margin:10px 0; }
+  .muted { color:#999; }
+  .row { border:1px solid #444; border-radius:12px; padding:14px; margin-top:10px; display:flex; justify-content:space-between; }
+  .ok { border-color:#9bd12c; background:#2a3318; color:#d6ff6b; }
+  .btn { margin-top:24px; padding:18px; text-align:center; border-radius:14px; background:#c6f24e; color:#111;
+         font-weight:bold; font-size:20px; cursor:pointer; user-select:none; }
+  .note { margin-top:16px; color:#888; font-size:13px; }
+</style>
+</head>
+<body>
+<div style="font-weight:bold">야간 출동 시스템 <span class="muted">(앱 내장 테스트 페이지)</span></div>
+<div class="card">
+  <div>테스트님</div>
+  <h1 id="title">불러오는 중...</h1>
+  <div id="desc" class="muted">잠시만 기다려 주세요.</div>
+  <div id="list"></div>
+  <div id="slot"></div>
+</div>
+<div class="note">이 페이지는 실제 서버로 아무것도 보내지 않습니다. 앱이 버튼을 찾아 누르는지 확인하는 용도입니다.</div>
+<script>
+  // 실제 페이지처럼 버튼이 늦게 나타나도록 1.5초 후 렌더링
+  setTimeout(function () {
+    document.getElementById('title').textContent = '출동 요청';
+    document.getElementById('desc').textContent = '2인1조 출동 — 0/2명';
+    var b = document.createElement('div');
+    b.className = 'btn';
+    b.innerHTML = '<span>출동하기</span>';
+    b.addEventListener('click', function (e) {
+      if (!confirm('출동하시겠습니까?')) return;
+      b.remove();
+      document.getElementById('title').textContent = '출동 확정';
+      document.getElementById('desc').textContent = '출동이 확정되었습니다. (터치 방식: ' + (e.isTrusted ? '실제 터치' : '스크립트 클릭') + ')';
+      document.getElementById('list').innerHTML = '<div class="row ok"><span>테스트 (나)</span><span>출동 확정</span></div>';
+    });
+    document.getElementById('slot').appendChild(b);
+  }, 1500);
+</script>
+</body>
+</html>

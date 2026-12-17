@@ -1,0 +1,9 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{background:#111;color:#eee;font-family:sans-serif;padding:16px}.btn{padding:16px;background:#c6f24e;color:#111;border-radius:12px;text-align:center;cursor:pointer;margin-top:12px}.row{border:1px solid #444;padding:12px;margin-top:8px;display:flex;justify-content:space-between}</style></head><body><div id="root"></div><script src="/react.js"></script><script src="/react-dom.js"></script>
+<script>function done(how){document.body.setAttribute("data-result","clicked:"+how);var d=document.createElement("div");d.textContent="출동 확정 (나)";document.body.appendChild(d);}
+function App(){var s=React.useState('open'),st=s[0],set=s[1];
+ React.useEffect(function(){},[]);
+ if(st==='done') return React.createElement('div',null,'출동 확정');
+ return React.createElement('div',null,React.createElement('h2',null,'2인1조 출동 — 0/2명'),
+   React.createElement('div',{className:'btn',role:'button',onClick:function(e){set('done');done(e.nativeEvent.isTrusted?'trusted':'synthetic')}},
+     React.createElement('span',null,'출동하기')));}
+setTimeout(function(){ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(App))},800)</script></body></html>

@@ -1,0 +1,87 @@
+package com.nightcall.dispatch
+
+import android.content.Context
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class Prefs(context: Context) {
+    private val app = context.applicationContext
+    private val sp = app.getSharedPreferences("nightcall", Context.MODE_PRIVATE)
+
+    var enabled: Boolean
+        get() = sp.getBoolean("enabled", true)
+        set(v) = sp.edit().putBoolean("enabled", v).apply()
+
+    var autoClick: Boolean
+        get() = sp.getBoolean("autoClick", true)
+        set(v) = sp.edit().putBoolean("autoClick", v).apply()
+
+    var serviceEnabled: Boolean
+        get() = sp.getBoolean("serviceEnabled", true)
+        set(v) = sp.edit().putBoolean("serviceEnabled", v).apply()
+
+    var keyword: String
+        get() = sp.getString("keyword", "출동 요청")!!
+        set(v) = sp.edit().putString("keyword", v).apply()
+
+    var urlPrefix: String
+        get() = sp.getString("urlPrefix", "https://nc.skons.co.kr")!!
+        set(v) = sp.edit().putString("urlPrefix", v).apply()
+
+    var buttonTexts: String
+        get() = sp.getString("buttonTexts", "출동하기")!!
+        set(v) = sp.edit().putString("buttonTexts", v).apply()
+
+    var confirmTexts: String
+        get() = sp.getString("confirmTexts", "확인,예,네")!!
+        set(v) = sp.edit().putString("confirmTexts", v).apply()
+
+    var senderFilter: String
+        get() = sp.getString("senderFilter", "")!!
+        set(v) = sp.edit().putString("senderFilter", v).apply()
+
+    var timeoutSec: Int
+        get() = sp.getInt("timeoutSec", 60)
+        set(v) = sp.edit().putInt("timeoutSec", v).apply()
+
+    var lastUpdateCheck: Long
+        get() = sp.getLong("lastUpdateCheck", 0)
+        set(v) = sp.edit().putLong("lastUpdateCheck", v).apply()
+
+    fun rules() = MessageParser.Rules(keyword, urlPrefix, senderFilter)
+
+    fun list(s: String) = s.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** 같은 링크를 10분 안에 두 번 처리하지 않기. 새 링크면 true */
+    fun markProcessed(url: String, now: Long = System.currentTimeMillis()): Boolean = synchronized(LOCK) {
+        val obj = try { JSONObject(sp.getString("processed", "{}")!!) } catch (e: Exception) { JSONObject() }
+        val prev = obj.optLong(url, 0)
+        if (prev != 0L && now - prev < 10 * 60 * 1000) return false
+        obj.put(url, now)
+        // 오래된 항목 정리
+        val keys = obj.keys().asSequence().toList()
+        for (k in keys) if (now - obj.optLong(k) > 3L * 24 * 3600 * 1000) obj.remove(k)
+        sp.edit().putString("processed", obj.toString()).commit()
+        true
+    }
+
+    fun log(msg: String) = synchronized(LOCK) {
+        val f = File(app.filesDir, "log.txt")
+        val ts = SimpleDateFormat("MM-dd HH:mm:ss", Locale.KOREA).format(Date())
+        val lines = (if (f.exists()) f.readLines() else emptyList()).takeLast(300) + "$ts  $msg"
+        f.writeText(lines.joinToString("\n"))
+        android.util.Log.i("NightCall", msg)
+    }
+
+    fun logs(): List<String> = synchronized(LOCK) {
+        val f = File(app.filesDir, "log.txt")
+        if (f.exists()) f.readLines().reversed() else emptyList()
+    }
+
+    fun clearLogs() = synchronized(LOCK) { File(app.filesDir, "log.txt").delete() }
+
+    companion object { private val LOCK = Any() }
+}

@@ -1,0 +1,78 @@
+name: Build / Test / Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '배포할 새 버전 (예: 1.0.1) — 입력하면 릴리즈가 만들어지고 앱이 업데이트를 받습니다'
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: 버전 결정
+        id: ver
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then V="${{ github.event.inputs.version }}";
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF#refs/tags/v}";
+          else V="0.0.${{ github.run_number }}-dev"; fi
+          V="${V#v}"
+          IFS='.-' read -r MA MI PA _ <<< "$V"
+          CODE=$(( ${MA:-0} * 10000 + ${MI:-0} * 100 + ${PA:-0} ))
+          [ "$CODE" -lt 1 ] && CODE=1
+          echo "name=$V" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "버전 $V (code $CODE)"
+
+      - name: 단위 테스트
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      - name: 버튼 클릭 브라우저 테스트
+        working-directory: tools/webtest
+        run: |
+          npm ci || npm install
+          npx playwright install --with-deps chromium
+          node run.js
+
+      - name: APK 빌드
+        env:
+          VERSION_NAME: ${{ steps.ver.outputs.name }}
+          VERSION_CODE: ${{ steps.ver.outputs.code }}
+        run: |
+          ./gradlew assembleRelease --no-daemon -PupdateRepo=${{ github.repository }}
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/nightcall-v${{ steps.ver.outputs.name }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightcall-apk
+          path: dist/*.apk
+
+      - name: 릴리즈 생성 (앱 업데이트용)
+        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.version != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.name }}
+          name: v${{ steps.ver.outputs.name }}
+          files: dist/*.apk
+          make_latest: true
+          generate_release_notes: true

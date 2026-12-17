@@ -1,0 +1,56 @@
+package com.nightcall.dispatch
+
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.PowerManager
+
+object DispatchLauncher {
+
+    /** 문자 하나를 검사해서 조건이 맞으면 출동 페이지 실행. 실행했으면 true */
+    fun handleMessage(ctx: Context, sender: String?, body: String?, source: String): Boolean {
+        val prefs = Prefs(ctx)
+        if (!prefs.enabled) return false
+        val url = MessageParser.extractDispatchUrl(body, sender, prefs.rules()) ?: return false
+        if (!prefs.markProcessed(url)) return false // 이미 처리한 링크 (SMS/MMS 감시 중복 방지)
+        prefs.log("[$source] 출동 문자 감지 (발신 ${sender ?: "?"}) → $url")
+        launch(ctx, url, test = false)
+        return true
+    }
+
+    fun launch(ctx: Context, url: String, test: Boolean) {
+        val app = ctx.applicationContext
+        // 화면 깨우기
+        try {
+            val pm = app.getSystemService(PowerManager::class.java)
+            @Suppress("DEPRECATION")
+            val wl = pm.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
+                "nightcall:dispatch"
+            )
+            wl.acquire(15_000)
+        } catch (e: Exception) { /* ignore */ }
+
+        val intent = DispatchActivity.intent(app, url, test)
+
+        // 1) 바로 실행 시도 ("다른 앱 위에 표시" 권한이 있으면 백그라운드에서도 열림)
+        try {
+            app.startActivity(intent)
+        } catch (e: Exception) {
+            Prefs(app).log("화면 직접 실행 실패: ${e.message}")
+        }
+
+        // 2) 전체화면 알림 (화면 꺼짐/잠금 상태에서 확실히 띄우기 + 직접 실행이 막혔을 때 대비)
+        val pi = PendingIntent.getActivity(app, 1, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = Notifier.builder(app, Notifier.CH_DISPATCH)
+            .setContentTitle(if (test) "[테스트] 출동 페이지 실행" else "출동 요청 감지 — 출동 페이지 여는 중")
+            .setContentText(url)
+            .setCategory(android.app.Notification.CATEGORY_ALARM)
+            .setFullScreenIntent(pi, true)
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        app.getSystemService(NotificationManager::class.java).notify(Notifier.ID_DISPATCH, n)
+    }
+}

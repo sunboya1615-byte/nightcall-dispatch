@@ -1,0 +1,2 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="background:#111;color:#eee"><h2>처리중 표시</h2><button id="b" style="padding:20px;width:100%">출동하기</button>
+<script>document.getElementById('b').onclick=function(e){this.disabled=true;this.setAttribute('data-n',(+this.getAttribute('data-n')||0)+1);document.body.setAttribute('data-result','clicked:'+(e.isTrusted?'trusted':'synthetic'));document.body.setAttribute('data-count',this.getAttribute('data-n'))}</script></body></html>
