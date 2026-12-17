@@ -27,8 +27,8 @@
 
 ## 업데이트 배포 (GitHub)
 - `main` 에 푸시 → 자동 빌드 + 테스트 (Actions 탭에서 APK 다운로드 가능)
-- 새 버전 배포: GitHub → Actions → `Build / Test / Release` → `Run workflow` → 버전(예 `1.0.1`) 입력
-  (또는 `git tag v1.0.1 && git push --tags`)
+- 새 버전 배포: 저장소의 `VERSION` 파일 숫자를 올려서(예 `1.0.1`) main 에 커밋 → 자동으로 빌드·테스트 후 릴리즈 생성
+  (또는 GitHub → Actions → `Build / Test / Release` → `Run workflow` → 버전 입력)
 - 폰의 앱은 6시간마다/앱 열 때 새 릴리즈를 확인 → 알림 → 눌러서 설치 (설정 유지)
 - 업데이트 확인은 GitHub 공개 API를 쓰므로 **저장소가 public** 이어야 함
 
