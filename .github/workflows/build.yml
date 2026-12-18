@@ -56,6 +56,18 @@ jobs:
       - name: 단위 테스트
         run: ./gradlew testDebugUnitTest --no-daemon
 
+      - name: 실패한 테스트 표시
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob, re, html
+          for p in glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
+              x = open(p, encoding='utf-8').read()
+              for name, msg in re.findall(r'<testcase name="([^"]+)"[^>]*>\s*<(?:failure|error) message="([^"]{0,600})', x):
+                  m = html.unescape(msg).replace('\n', ' ').replace('%', '%25')
+                  print(f"::error title={p.split('TEST-')[-1]}::{html.unescape(name)} :: {m}")
+          PY
+
       - name: 버튼 클릭 브라우저 테스트
         working-directory: tools/webtest
         run: |
