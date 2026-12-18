@@ -69,4 +69,11 @@ class MessageParserTest {
         assertNull(MessageParser.extractDispatchUrl(null, "1", rules))
         assertNull(MessageParser.extractDispatchUrl("   ", "1", rules))
     }
+
+    @Test fun `알림 미리보기처럼 잘린 링크는 무시`() {
+        assertNull(MessageParser.extractDispatchUrl("출동 요청: https://nc.skons.co.kr/r/…", "1", rules))
+        assertNull(MessageParser.extractDispatchUrl("출동 요청: https://nc.skons.co.kr/r/nV4k…", "1", rules))
+        assertNull(MessageParser.extractDispatchUrl("출동 요청: https://nc.skons.co.kr/r/nV4k...", "1", rules))
+        assertEquals("https://nc.skons.co.kr/r/nV4kfRMctZ", MessageParser.extractDispatchUrl("출동 요청: https://nc.skons.co.kr/r/nV4kfRMctZ", "1", rules))
+    }
 }

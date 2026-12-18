@@ -210,8 +210,8 @@ class MainActivity : Activity() {
                 if (!p.ok) r.addView(u.secondary("허용", C.LIME) { p.fix() }.apply { setPadding(u.dp(16), u.dp(8), u.dp(16), u.dp(8)) })
                 pc.addView(r)
             }
-            if (perms.first().let { !it.ok } || (prefs.openMode == 1 && !BrowserA11yService.isEnabled(this))) {
-                pc.addView(u.text("※ 문자/접근성 권한이 안 켜지거나 '제한된 설정'이 뜨면 → 아래 버튼 → 오른쪽 위 ⋮ → '제한된 설정 허용' 후 다시 허용", 11.5f, C.ORANGE), u.lp(top = 6))
+            if (perms.first().let { !it.ok } || !NotificationWatcher.isEnabled(this) || (prefs.openMode == 1 && !BrowserA11yService.isEnabled(this))) {
+                pc.addView(u.text("※ 문자/알림 읽기/접근성 권한이 안 켜지거나 '제한된 설정'이 뜨면 → 아래 버튼 → 오른쪽 위 ⋮ → '제한된 설정 허용' 후 다시 허용", 11.5f, C.ORANGE), u.lp(top = 6))
                 pc.addView(u.secondary("앱 정보 열기") {
                     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
                 }, u.lp(top = 8))
@@ -240,6 +240,9 @@ class MainActivity : Activity() {
         val list = ArrayList<Perm>()
         list += Perm("문자 수신/읽기", granted(Manifest.permission.RECEIVE_SMS) && granted(Manifest.permission.READ_SMS), "출동 문자 감지") {
             requestPermissions(arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_MMS), 1)
+        }
+        list += Perm("문자 알림 읽기 (RCS·채팅+ 문자 감지)", NotificationWatcher.isEnabled(this), "알림 읽기 → '출동 자동응답' 켜기 (안 되면 '제한된 설정 허용')") {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
         if (Build.VERSION.SDK_INT >= 33) list += Perm("알림", granted(Manifest.permission.POST_NOTIFICATIONS), "결과 알림 · 알람 끄기 버튼") {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)

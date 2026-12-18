@@ -46,6 +46,8 @@ object MessageParser {
         var best: String? = null
         for (text in candidates) {
             for (m in URL_RE.findAll(text)) {
+                // 알림 미리보기처럼 '…' / '...' 로 잘린 링크는 버림 (잘못된 주소로 열리는 것 방지)
+                if (m.value.contains('…') || m.value.endsWith("...") || text.getOrNull(m.range.last + 1) == '…') continue
                 val url = m.value.trimEnd(*TRAILING)
                 if (matchesPrefix(url, prefix) && (best == null || url.length > best.length)) best = url
             }

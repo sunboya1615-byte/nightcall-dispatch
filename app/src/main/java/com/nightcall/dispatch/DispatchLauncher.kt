@@ -28,7 +28,7 @@ object DispatchLauncher {
         fun yn(b: Boolean) = if (b) "O" else "X"
         return "화면켜짐${yn(pm.isInteractive)} 잠금${yn(km.isKeyguardLocked)} 절전모드${yn(pm.isDeviceIdleMode)} " +
             "위에표시${yn(Settings.canDrawOverlays(ctx))} 전체화면알림${yn(Notifier.canFullScreen(ctx))} " +
-            "배터리예외${yn(pm.isIgnoringBatteryOptimizations(ctx.packageName))} 접근성${yn(BrowserA11yService.isEnabled(ctx))} " +
+            "배터리예외${yn(pm.isIgnoringBatteryOptimizations(ctx.packageName))} 알림읽기${yn(NotificationWatcher.isEnabled(ctx))} 접근성${yn(BrowserA11yService.isEnabled(ctx))} " +
             "모드:${if (Prefs(ctx).openMode == 1) "브라우저" else "앱"}${if (Prefs(ctx).nightActive) "+야간" else ""}"
     }
 
