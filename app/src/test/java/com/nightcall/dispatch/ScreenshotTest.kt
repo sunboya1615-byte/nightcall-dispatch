@@ -100,4 +100,9 @@ class ScreenshotTest {
         org.robolectric.shadows.ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS)
         shot(n, "7_night")
     }
+
+    @Test fun setupGuide() {
+        val a = Robolectric.buildActivity(SetupActivity::class.java).setup().get()
+        fullShot(a, "8_guide")
+    }
 }

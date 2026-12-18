@@ -101,6 +101,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("savedBrightnessMode", -1)
         set(v) = sp.edit().putInt("savedBrightnessMode", v).commit().let { }
 
+    /** 설치 가이드를 끝까지 본 버전 (SetupActivity.GUIDE_VERSION 보다 작으면 첫 실행 때 자동으로 띄움) */
+    var guideSeen: Int
+        get() = sp.getInt("guideSeen", 0)
+        set(v) = sp.edit().putInt("guideSeen", v).apply()
+
     var lastUpdateCheck: Long
         get() = sp.getLong("lastUpdateCheck", 0)
         set(v) = sp.edit().putLong("lastUpdateCheck", v).apply()

@@ -46,6 +46,7 @@ class MainActivity : Activity() {
         tab = savedInstanceState?.getInt("tab") ?: 0
         buildShell()
         MonitorService.startIfEnabled(this)
+        if (savedInstanceState == null && SetupActivity.shouldShow(prefs)) SetupActivity.start(this)
         if (intent?.getBooleanExtra("checkUpdate", false) == true) { tab = 1; render(); checkUpdate(true) }
         else Updater.checkInBackgroundIfDue(this)
     }
@@ -218,6 +219,8 @@ class MainActivity : Activity() {
                 }, u.lp(top = 8))
             }
         }
+
+        pc.addView(u.secondary("📖 설치 가이드 (처음 설정 순서 보기)", C.SUB) { SetupActivity.start(this) }, u.lp(top = 10))
 
         // 시험
         val tc = u.card(content, "시험해보기", "실제 서버로는 아무것도 보내지 않는 앱 내장 테스트 페이지로 시험합니다.")

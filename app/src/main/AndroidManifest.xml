@@ -64,6 +64,11 @@
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode" />
 
         <activity
+            android:name=".SetupActivity"
+            android:exported="false"
+            android:theme="@style/AppTheme" />
+
+        <activity
             android:name=".NightModeActivity"
             android:exported="false"
             android:launchMode="singleTask"
