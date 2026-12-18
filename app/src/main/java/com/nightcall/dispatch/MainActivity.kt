@@ -167,6 +167,21 @@ class MainActivity : Activity() {
         (stats.getChildAt(2).layoutParams as LinearLayout.LayoutParams).marginEnd = 0
         hero.addView(stats, u.lp(top = 16))
 
+        // 야간 대기 모드
+        val browserMode = prefs.openMode == 1
+        val nc = u.card(content, "🌙 야간 대기 모드",
+            "잘 때 켜두세요. 화면을 최저 밝기 검은 화면으로 켜둔 채 잠기지 않게 유지하다가, 출동 문자가 오면 " +
+                (if (browserMode) "${BrowserDispatch.browserName(prefs.browserPkg)}으로 열어 버튼을 누릅니다." else "앱 화면으로 열어 버튼을 누릅니다."))
+        nc.addView(u.primary("🌙  야간 대기 모드 시작") {
+            if (!prefs.enabled) toast("먼저 자동 출동을 켜주세요") else NightModeActivity.start(this)
+        }, u.lp(top = 14))
+        if (!NightModeActivity.canWriteSettings(this)) {
+            nc.addView(u.secondary("밝기 최저 권한 허용 (크롬 화면도 어둡게)", C.LIME) {
+                startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+            }, u.lp(top = 8))
+        }
+        nc.addView(u.text("충전기를 꽂아두세요 · 화면을 누르면 종료 메뉴", 11.5f, C.MUTED), u.lp(top = 8))
+
         // 마지막 결과
         if (prefs.lastResult.isNotEmpty()) {
             val c = u.card(content, "마지막 출동")
@@ -195,8 +210,8 @@ class MainActivity : Activity() {
                 if (!p.ok) r.addView(u.secondary("허용", C.LIME) { p.fix() }.apply { setPadding(u.dp(16), u.dp(8), u.dp(16), u.dp(8)) })
                 pc.addView(r)
             }
-            if (perms.first().let { !it.ok }) {
-                pc.addView(u.text("※ 문자 권한 '허용'이 안 되거나 '제한된 설정'이 뜨면 → 아래 버튼 → 오른쪽 위 ⋮ → '제한된 설정 허용' 후 다시 허용", 11.5f, C.ORANGE), u.lp(top = 6))
+            if (perms.first().let { !it.ok } || (prefs.openMode == 1 && !BrowserA11yService.isEnabled(this))) {
+                pc.addView(u.text("※ 문자/접근성 권한이 안 켜지거나 '제한된 설정'이 뜨면 → 아래 버튼 → 오른쪽 위 ⋮ → '제한된 설정 허용' 후 다시 허용", 11.5f, C.ORANGE), u.lp(top = 6))
                 pc.addView(u.secondary("앱 정보 열기") {
                     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
                 }, u.lp(top = 8))
@@ -235,6 +250,10 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 34) list += Perm("전체화면 알림", Notifier.canFullScreen(this), "잠금화면에서 화면 켜고 띄우기") {
             startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName")))
         }
+        if (prefs.openMode == 1) list += Perm("접근성 (브라우저 버튼 누르기)", BrowserA11yService.isEnabled(this),
+            "설치된 앱 → 출동 자동응답 켜기 (안 되면 '제한된 설정 허용')") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
         val pm = getSystemService(PowerManager::class.java)
         list += Perm("배터리 최적화 제외", pm.isIgnoringBatteryOptimizations(packageName), "밤사이 감시가 꺼지지 않게") {
             @Suppress("BatteryLife")
@@ -247,6 +266,32 @@ class MainActivity : Activity() {
     private fun renderSettings() {
         // 누르는 시간
         u.sectionLabel(content, "출동")
+        val oc = u.card(content, "출동 페이지 여는 방식")
+        val browserBox = u.col()
+        u.chips(oc, listOf("앱 화면", "브라우저"), prefs.openMode.coerceIn(0, 1)) {
+            prefs.openMode = it; render(true)
+        }
+        if (prefs.openMode == 0) {
+            oc.addView(u.text("앱 안의 출동 화면으로 엽니다. 화면이 잠겨 있어도 잠금화면 위에서 동작합니다. (가장 확실)", 12.5f, C.SUB), u.lp(top = 10))
+        } else {
+            oc.addView(u.text("크롬/삼성 인터넷으로 열고 접근성 기능으로 버튼을 누릅니다. 화면이 잠겨 있으면 브라우저를 열 수 없어 자동으로 '앱 화면'으로 처리합니다 → 잘 때는 야간 대기 모드를 켜두세요.", 12.5f, C.SUB), u.lp(top = 10))
+            val pkgs = listOf(BrowserDispatch.CHROME, BrowserDispatch.SAMSUNG)
+            u.chips(browserBox, listOf("크롬", "삼성 인터넷"), pkgs.indexOf(prefs.browserPkg).coerceAtLeast(0)) {
+                prefs.browserPkg = pkgs[it]
+                if (!BrowserDispatch.installed(this, pkgs[it])) toast("${BrowserDispatch.browserName(pkgs[it])}이 설치되어 있지 않습니다")
+            }
+            val a11y = BrowserA11yService.isEnabled(this)
+            val ar = u.row().apply { setPadding(0, u.dp(14), 0, 0) }
+            val at = u.col()
+            at.addView(u.text("접근성 권한", 15f))
+            at.addView(u.text(if (a11y) "✓ 켜짐" else "꺼짐 — 브라우저 모드가 동작하지 않습니다", 12f, if (a11y) C.LIME else C.ORANGE))
+            ar.addView(at, u.lp(0, WRAP_CONTENT, 1f))
+            if (!a11y) ar.addView(u.secondary("켜기", C.LIME) { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                .apply { setPadding(u.dp(16), u.dp(8), u.dp(16), u.dp(8)) })
+            browserBox.addView(ar)
+            if (!a11y) browserBox.addView(u.text("접근성 → 설치된 앱 → '출동 자동응답' 켜기. 회색으로 막혀 있으면 홈의 '앱 정보 열기' → ⋮ → '제한된 설정 허용' 후 다시.", 11.5f, C.MUTED), u.lp(top = 6))
+            oc.addView(browserBox)
+        }
         val dc = u.card(content, "출동 누르는 시간", "버튼이 화면에 보인 뒤 얼마나 기다렸다가 누를지")
         val presets = listOf(0f to 0f, 1f to 1f, 2f to 4f, 5f to 5f)
         val cur = presets.indexOfFirst { it.first == prefs.clickDelayMin && it.second == prefs.clickDelayMax }.let { if (it < 0) 4 else it }

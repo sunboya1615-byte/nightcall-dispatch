@@ -28,10 +28,33 @@ object DispatchLauncher {
         fun yn(b: Boolean) = if (b) "O" else "X"
         return "화면켜짐${yn(pm.isInteractive)} 잠금${yn(km.isKeyguardLocked)} 절전모드${yn(pm.isDeviceIdleMode)} " +
             "위에표시${yn(Settings.canDrawOverlays(ctx))} 전체화면알림${yn(Notifier.canFullScreen(ctx))} " +
-            "배터리예외${yn(pm.isIgnoringBatteryOptimizations(ctx.packageName))}"
+            "배터리예외${yn(pm.isIgnoringBatteryOptimizations(ctx.packageName))} 접근성${yn(BrowserA11yService.isEnabled(ctx))} " +
+            "모드:${if (Prefs(ctx).openMode == 1) "브라우저" else "앱"}${if (Prefs(ctx).nightActive) "+야간" else ""}"
     }
 
     fun launch(ctx: Context, url: String, test: Boolean) {
+        val app = ctx.applicationContext
+        val p = Prefs(app)
+        if (p.openMode == 1) {
+            wake(app)
+            val why = BrowserDispatch.unavailableReason(app)
+            if (why == null) { BrowserDispatch.start(app, url, test); return }
+            p.log("브라우저 모드 사용 불가 ($why) → 앱 화면으로 처리")
+        }
+        launchInApp(app, url, test)
+    }
+
+    private fun wake(app: Context) {
+        try {
+            val pm = app.getSystemService(PowerManager::class.java)
+            @Suppress("DEPRECATION")
+            pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE, "nightcall:wake").acquire(15_000)
+            pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nightcall:browser").acquire(120_000)
+        } catch (_: Exception) {}
+    }
+
+    /** 앱 자체 출동 화면 (잠금화면 위에서도 동작) */
+    fun launchInApp(ctx: Context, url: String, test: Boolean) {
         val app = ctx.applicationContext
         // 화면 깨우기
         try {

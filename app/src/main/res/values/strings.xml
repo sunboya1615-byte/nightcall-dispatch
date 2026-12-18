@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">출동 자동응답</string>
+    <string name="a11y_label">출동 자동응답 (브라우저 버튼 누르기)</string>
+    <string name="a11y_desc">출동 문자가 와서 이 앱이 크롬/삼성 인터넷으로 출동 페이지를 열었을 때만, 그 화면에서 \'출동하기\' 버튼을 찾아 대신 누릅니다. 크롬·삼성 인터넷 외의 앱 화면은 읽지 않으며, 읽은 내용을 어디에도 보내지 않습니다.</string>
 </resources>

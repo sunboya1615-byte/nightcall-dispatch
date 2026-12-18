@@ -84,4 +84,15 @@ class ScreenshotTest {
         org.robolectric.shadows.ShadowLooper.idleMainLooper()
         shot(a, "4_dispatch")
     }
+
+    @Test fun browserModeAndNight() {
+        val p = Prefs(ApplicationProvider.getApplicationContext())
+        p.openMode = 1
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        fullShot(a, "5_home_browser")
+        clickTab(a, "설정"); shot(a, "6_settings_browser")
+        val n = Robolectric.buildActivity(NightModeActivity::class.java).setup().get()
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS)
+        shot(n, "7_night")
+    }
 }

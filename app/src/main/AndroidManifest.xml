@@ -23,7 +23,16 @@
     <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
     <!-- 화면 꺼짐(절전) 상태에서도 정확한 시간에 테스트 실행 -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- 야간 대기 모드: 시스템 밝기 최저로 -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+
+    <!-- 브라우저 모드: 크롬/삼성인터넷 설치 여부 확인 -->
+    <queries>
+        <package android:name="com.android.chrome" />
+        <package android:name="com.sec.android.app.sbrowser" />
+    </queries>
 
     <application
         android:allowBackup="false"
@@ -53,6 +62,28 @@
             android:showWhenLocked="true"
             android:turnScreenOn="true"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode" />
+
+        <activity
+            android:name=".NightModeActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.nightcall.dispatch.night"
+            android:showWhenLocked="true"
+            android:theme="@style/NightTheme"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode" />
+
+        <service
+            android:name=".BrowserA11yService"
+            android:exported="true"
+            android:label="@string/a11y_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/a11y_config" />
+        </service>
 
         <receiver
             android:name=".SmsReceiver"

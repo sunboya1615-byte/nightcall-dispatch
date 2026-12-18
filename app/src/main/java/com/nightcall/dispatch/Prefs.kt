@@ -78,6 +78,29 @@ class Prefs(context: Context) {
         get() = sp.getString("lastResult", "")!!
         set(v) = sp.edit().putString("lastResult", v).apply()
 
+    /** 0 = 앱 화면(잠금화면 위), 1 = 브라우저(크롬/삼성인터넷, 잠금 풀려있을 때) */
+    var openMode: Int
+        get() = sp.getInt("openMode", 0)
+        set(v) = sp.edit().putInt("openMode", v).apply()
+
+    var browserPkg: String
+        get() = sp.getString("browserPkg", BrowserDispatch.CHROME)!!
+        set(v) = sp.edit().putString("browserPkg", v).apply()
+
+    /** 야간 대기 모드 켜져 있는지 */
+    var nightActive: Boolean
+        get() = sp.getBoolean("nightActive", false)
+        set(v) = sp.edit().putBoolean("nightActive", v).commit().let { }
+
+    /** 야간모드 진입 전 화면 밝기 (-1 = 저장 안 함) */
+    var savedBrightness: Int
+        get() = sp.getInt("savedBrightness", -1)
+        set(v) = sp.edit().putInt("savedBrightness", v).commit().let { }
+
+    var savedBrightnessMode: Int
+        get() = sp.getInt("savedBrightnessMode", -1)
+        set(v) = sp.edit().putInt("savedBrightnessMode", v).commit().let { }
+
     var lastUpdateCheck: Long
         get() = sp.getLong("lastUpdateCheck", 0)
         set(v) = sp.edit().putLong("lastUpdateCheck", v).apply()

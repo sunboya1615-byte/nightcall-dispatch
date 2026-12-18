@@ -12,8 +12,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
-import android.os.VibrationEffect
-import android.os.Vibrator
 import android.view.Gravity
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -393,20 +391,9 @@ class DispatchActivity : Activity() {
     private fun finish(ok: Boolean, msg: String, snippet: String?, keepOpen: Boolean = true) {
         if (phase == Phase.DONE) return
         phase = Phase.DONE
-        val secs = "%.1f".format(elapsed() / 1000.0)
-        val head = (if (test) "[테스트] " else "") + (if (ok) "✅ " else "⚠️ ") + msg
-        setStatus("$head (${secs}초)\n화면 내용: ${snippet?.take(140) ?: "-"}")
-        log("$head (${secs}초) | 페이지: ${snippet?.take(200) ?: "-"}")
+        val head = ResultReporter.report(this, ok, msg, snippet, test, elapsed(), "앱 화면")
+        setStatus("$head\n화면 내용: ${snippet?.take(140) ?: "-"}")
         status.setTextColor(if (ok) C.LIME else C.ORANGE)
-        Notifier.result(this, head, "소요 ${secs}초\n${snippet?.take(300) ?: ""}")
-        prefs.lastResult = "$head\n${java.text.SimpleDateFormat("MM/dd HH:mm", java.util.Locale.KOREA).format(java.util.Date())} · ${secs}초"
-        if (AlarmPlayer.shouldRing(prefs.alarmMode, ok)) {
-            log("알람 울림 (${listOf("안 울림", "성공 시", "항상")[prefs.alarmMode.coerceIn(0, 2)]})")
-            AlarmPlayer.start(this)
-        } else try {
-            val v = getSystemService(Vibrator::class.java)
-            v.vibrate(VibrationEffect.createWaveform(if (ok) longArrayOf(0, 300, 150, 300) else longArrayOf(0, 900), -1))
-        } catch (_: Exception) {}
         val doneRun = runId
         ui.postDelayed({ if (doneRun == runId) try { cpuLock?.let { if (it.isHeld) it.release() } } catch (_: Exception) {} }, 30_000)
         if (!keepOpen) ui.postDelayed({ finish() }, 5000)
