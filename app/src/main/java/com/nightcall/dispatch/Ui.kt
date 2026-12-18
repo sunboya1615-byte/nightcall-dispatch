@@ -132,6 +132,28 @@ class Ui(private val ctx: Context) {
         return sw
     }
 
+    /**
+     * 안드로이드 15(엣지 투 엣지 강제)에서 화면이 상태바/하단 버튼 밑으로 들어가는 것 방지:
+     * 상태바·네비게이션바·키보드 높이만큼 안쪽 여백 추가 (원래 여백은 유지)
+     */
+    fun fitSystemBars(root: View) {
+        val l = root.paddingLeft; val t = root.paddingTop; val r = root.paddingRight; val b = root.paddingBottom
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val top: Int; val bottom: Int; val left: Int; val right: Int
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+                val ime = insets.getInsets(android.view.WindowInsets.Type.ime())
+                top = bars.top; left = bars.left; right = bars.right; bottom = maxOf(bars.bottom, ime.bottom)
+            } else {
+                @Suppress("DEPRECATION")
+                run { top = insets.systemWindowInsetTop; left = insets.systemWindowInsetLeft; right = insets.systemWindowInsetRight; bottom = insets.systemWindowInsetBottom }
+            }
+            v.setPadding(l + left, t + top, r + right, b + bottom)
+            insets
+        }
+        root.requestApplyInsets()
+    }
+
     fun divider() = View(ctx).apply { setBackgroundColor(C.STROKE) }.also { it.layoutParams = lp(MATCH_PARENT, 1) }
 
     /** 라벨 + 입력칸 */

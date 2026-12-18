@@ -89,6 +89,7 @@ class MainActivity : Activity() {
         }
         root.addView(View(this).apply { setBackgroundColor(C.STROKE) }, LinearLayout.LayoutParams(MATCH_PARENT, 1))
         root.addView(nav)
+        u.fitSystemBars(root)
         setContentView(root)
         render()
     }
@@ -222,7 +223,7 @@ class MainActivity : Activity() {
         val tc = u.card(content, "시험해보기", "실제 서버로는 아무것도 보내지 않는 앱 내장 테스트 페이지로 시험합니다.")
         tc.addView(u.primary("▶  지금 시험") { DispatchLauncher.launch(this, TEST_URL, test = true) }, u.lp(top = 14))
         val tr = u.row()
-        tr.addView(u.secondary("🌙 15초 후 (화면 끄고)") {
+        tr.addView(u.secondary("🌙 15초 후 시험") {
             val exact = TestAlarmReceiver.schedule(this, 15)
             prefs.log("15초 후 시험 예약 (정확한 알람 ${if (exact) "O" else "X — 몇 분 늦을 수 있음"})")
             toast("15초 후 실행됩니다. 지금 화면을 끄세요.")

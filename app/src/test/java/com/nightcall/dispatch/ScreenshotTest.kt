@@ -20,6 +20,11 @@ import java.io.File
 class ScreenshotTest {
     private fun shot(a: Activity, name: String, heightPx: Int? = null) {
         val root = a.window.decorView
+        // 갤럭시 상태바(110px)·하단 버튼(144px) 흉내
+        ((a.findViewById<View>(android.R.id.content) as android.view.ViewGroup).getChildAt(0)).dispatchApplyWindowInsets(
+            android.view.WindowInsets.Builder()
+                .setInsets(android.view.WindowInsets.Type.statusBars(), android.graphics.Insets.of(0, 110, 0, 0))
+                .setInsets(android.view.WindowInsets.Type.navigationBars(), android.graphics.Insets.of(0, 0, 0, 144)).build())
         val w = 1233
         val h = heightPx ?: 2673
         root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))

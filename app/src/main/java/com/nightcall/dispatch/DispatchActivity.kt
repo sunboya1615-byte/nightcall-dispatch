@@ -164,6 +164,7 @@ class DispatchActivity : Activity() {
         bar.addView(u.secondary("새로고침") { web.reload() }, u.lp(0, WRAP_CONTENT, 1f, end = 6))
         bar.addView(u.secondary("닫기", C.SUB) { AlarmPlayer.stop(this); finish() }, u.lp(0, WRAP_CONTENT, 1f))
         root.addView(bar)
+        u.fitSystemBars(root)
         setContentView(root)
 
         AlarmPlayer.listener = { ringing -> runOnUiThread { alarmBtn.visibility = if (ringing) android.view.View.VISIBLE else android.view.View.GONE } }
