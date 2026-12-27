@@ -84,28 +84,71 @@ object NodeMatcher {
         return best
     }
 
+    private val CONFIRM_EXCLUDES = listOf("취소", "아니", "닫기")
+
+    /**
+     * 확인 버튼 글자 판정: 정확히 일치 / 앞뒤에 기호만 / "예, 출동합니다" 처럼 단어 뒤에 띄어쓰기·쉼표 후 짧은 말.
+     * "예약", "네이버" 처럼 단어에 글자가 바로 붙은 건 제외. 취소/아니오/닫기 포함도 제외.
+     */
+    fun confirmMatch(raw: String?, words: List<String>): String? {
+        val t = norm(raw)
+        if (t.isEmpty() || t.length > 16) return null
+        if (CONFIRM_EXCLUDES.any { t.contains(it) }) return null
+        for (w in words.map { norm(it) }.filter { it.isNotEmpty() }) {
+            if (t == w) return w
+            if (t.length <= w.length + 8 && t.contains(w) && !LETTER.containsMatchIn(t.replace(w, ""))) return w
+            val r = raw!!.trim()
+            if (r.startsWith(w) && r.length > w.length && !LETTER.matches(r.substring(w.length, w.length + 1)) && t.length <= 12) return w
+        }
+        return null
+    }
+
     /**
      * 확인 버튼: (1) 웹 밖 = 브라우저의 confirm() 팝업 버튼 → 바로 인정
-     *           (2) 웹 안 = 클릭 전에는 없던 '확인' 이 새로 생긴 경우만 (페이지 팝업)
+     *           (2) 웹 안 = 클릭 전에는 (보이는 상태로) 없던 '확인/예/네' 가 새로 생긴 경우 (페이지 팝업)
+     *           (3) 웹 안 = 팝업 안에 새로 생긴 '출동하기' 같은 2차 버튼 (mainTexts)
+     *           allowBefore = true 면 클릭 전부터 있던 '확인/예/네' 도 인정 (미리 숨겨둔 팝업 대비)
      */
-    fun findConfirm(roots: List<UiNode>, confirmTexts: List<String>, before: Set<String>): Hit? {
+    fun findConfirm(roots: List<UiNode>, confirmTexts: List<String>, before: Set<String>,
+                    mainTexts: List<String> = emptyList(), allowBefore: Boolean = false): Hit? {
         var found: Hit? = null
+        var foundScore = Int.MIN_VALUE
         for (r in roots) walk(r) { n, inWeb ->
-            if (found != null || !n.isVisible || isEditable(n) || isWebView(n)) return@walk
-            val t = label(n)
-            val w = confirmTexts.map { norm(it) }.firstOrNull { it.isNotEmpty() && it == t } ?: return@walk
-            if (inWeb && key(n) in before) return@walk
-            found = Hit(n, t, clickTarget(n, w), true, inWeb)
+            if (!n.isVisible || isEditable(n) || isWebView(n)) return@walk
+            val raw = n.text?.takeIf { it.isNotBlank() } ?: n.desc
+            val isNew = !inWeb || key(n) !in before
+            var w = confirmMatch(raw, confirmTexts)
+            var score = 0
+            if (w != null) {
+                if (!isNew && !allowBefore) w = null
+                else score = (if (!inWeb) 4 else 0) + (if (isNew) 2 else 0) + (if (label(n) == norm(w)) 1 else 0)
+            }
+            if (w == null && inWeb && isNew && mainTexts.isNotEmpty()) {
+                w = textMatches(label(n), mainTexts, listOf("취소"))
+                score = 0
+            }
+            if (w == null) return@walk
+            if (score > foundScore) { foundScore = score; found = Hit(n, label(n), clickTarget(n, w), label(n) == norm(w), inWeb) }
         }
         return found
     }
 
-    /** 클릭 전 '확인' 계열 노드 목록 (나중에 새로 생긴 팝업 구분용) */
-    fun confirmKeys(roots: List<UiNode>, confirmTexts: List<String>): Set<String> {
+    /** 클릭 전에 '보이던' 확인·출동 계열 노드 목록 (나중에 새로 생긴 팝업 구분용) */
+    fun confirmKeys(roots: List<UiNode>, confirmTexts: List<String>, mainTexts: List<String> = emptyList()): Set<String> {
         val set = HashSet<String>()
-        val wanted = confirmTexts.map { norm(it) }.filter { it.isNotEmpty() }
-        for (r in roots) walk(r) { n, inWeb -> if (inWeb && label(n) in wanted) set += key(n) }
+        for (r in roots) walk(r) { n, inWeb ->
+            if (!inWeb || !n.isVisible || isWebView(n)) return@walk
+            val raw = n.text?.takeIf { it.isNotBlank() } ?: n.desc
+            if (confirmMatch(raw, confirmTexts) != null || textMatches(label(n), mainTexts, listOf("취소")) != null) set += key(n)
+        }
         return set
+    }
+
+    /** 눌렀더니 새로 나타난 성공 문구 (클릭 전 페이지에 없던 것만) */
+    val SUCCESS_PHRASES = listOf("확정되었습니다", "완료되었습니다", "접수되었습니다", "신청되었습니다", "등록되었습니다")
+    fun newSuccess(before: String, now: String): Boolean {
+        val b = norm(before); val n = norm(now)
+        return SUCCESS_PHRASES.any { n.contains(it) && !b.contains(it) }
     }
 
     fun key(n: UiNode) = label(n) + "@" + n.bounds.toShortString()

@@ -58,6 +58,8 @@ object BrowserDispatch {
     private var verifying = false
     private var sawWeb = false
     private var confirmBefore: Set<String> = emptySet()
+    private var pageBefore = ""
+    private var oldConfirmTried = false
     private var lastSnippet = ""
     private var runId = 0
     private var tickPending = false
@@ -88,6 +90,7 @@ object BrowserDispatch {
         startedAt = SystemClock.elapsedRealtime()
         clickAt = 0; attempts = 0; lastAttemptAt = 0; goneCount = 0; confirmClicks = 0
         verifying = false; sawWeb = false; confirmBefore = emptySet(); lastSnippet = ""
+        pageBefore = ""; oldConfirmTried = false
         prefs.log("${browserName(pkg)}로 출동 페이지 열기 → $url")
         try {
             screenLock?.let { if (it.isHeld) it.release() }
@@ -109,7 +112,7 @@ object BrowserDispatch {
             return
         }
         val id = runId
-        ui.postDelayed({ tick(id) }, 800)
+        ui.postDelayed({ tick(id) }, 400)
     }
 
     /** 화면 변화 이벤트 → 빨리 한번 더 확인 */
@@ -166,15 +169,16 @@ object BrowserDispatch {
                     prefs.log("[${browserName(pkg)}] 버튼 발견 '${hit.text}' (${elapsed()}ms)" + if (d > 0) " → %.1f초 후 누름".format(d / 1000.0) else "")
                 }
                 if (now < clickAt) { if (!fromPoke) schedule(id, minOf(clickAt - now, 200L)); return }
-                confirmBefore = NodeMatcher.confirmKeys(roots, list(prefs.confirmTexts))
+                confirmBefore = NodeMatcher.confirmKeys(roots, list(prefs.confirmTexts), list(prefs.buttonTexts))
+                pageBefore = NodeMatcher.pageText(roots)
                 attempt(svc, hit)
                 verifying = true
-                schedule(id, 800)
+                schedule(id, 450)
             }
             hit != null -> if (!fromPoke) schedule(id, 250)
             else -> {
                 if (sawWeb && NodeMatcher.isClosed(lastSnippet) && elapsed() > 5000) { done(false, "이미 마감된 출동입니다"); return }
-                if (!fromPoke) schedule(id, 350)
+                if (!fromPoke) schedule(id, 250)
             }
         }
     }
@@ -193,25 +197,43 @@ object BrowserDispatch {
     }
 
     private fun verify(id: Int, svc: BrowserDriver, roots: List<UiNode>) {
-        val c = NodeMatcher.findConfirm(roots, list(prefs.confirmTexts), confirmBefore)
-        if (c != null && confirmClicks < 3) {
+        val now = SystemClock.elapsedRealtime()
+        val confirmWords = list(prefs.confirmTexts)
+        // 1) 새로 뜬 확인 팝업 (브라우저 confirm 창 / 페이지 팝업의 예·네·확인 / 팝업 안 2차 '출동하기')
+        var c = if (confirmClicks < 3) NodeMatcher.findConfirm(roots, confirmWords, confirmBefore,
+            if (confirmClicks == 0) list(prefs.buttonTexts) else emptyList()) else null
+        // 2) 1초 넘게 아무 팝업이 안 보이면: 클릭 전부터 (숨겨진 채) 있던 예·네·확인 도 한 번 눌러봄
+        if (c == null && confirmClicks == 0 && !oldConfirmTried && now - lastAttemptAt > 1100) {
+            c = NodeMatcher.findConfirm(roots, confirmWords, confirmBefore, allowBefore = true)
+            if (c != null) oldConfirmTried = true
+        }
+        if (c != null) {
             confirmClicks++
             prefs.log("[${browserName(pkg)}] 확인 팝업 '${c.text}' 누름")
             if (confirmClicks == 2) svc.click(c.clickTarget) else svc.tap(c.clickTarget.bounds) {}
             goneCount = 0
-            schedule(id, 900); return
+            lastAttemptAt = now
+            schedule(id, 700); return
+        }
+        if (roots.isNotEmpty() && NodeMatcher.newSuccess(pageBefore, NodeMatcher.pageText(roots))) {
+            done(true, "출동하기 버튼 클릭 완료 (${browserName(pkg)}, ${attempts}회 시도)"); return
         }
         val m = NodeMatcher.findMain(roots, list(prefs.buttonTexts))
-        val now = SystemClock.elapsedRealtime()
+        // 버튼이 사라져도 확인 팝업이 늦게 뜰 수 있으니 확인 단계 전이면 4초까지 기다림
+        val needGone = if (confirmClicks > 0) 3 else 8
         when {
-            roots.isEmpty() -> schedule(id, 500)
+            roots.isEmpty() -> schedule(id, 400)
             m == null || !m.clickTarget.isEnabled -> {
-                if (++goneCount >= 3) done(true, "출동하기 버튼 클릭 완료 (${browserName(pkg)}, ${attempts}회 시도)")
+                if (++goneCount >= needGone) done(true, "출동하기 버튼 클릭 완료 (${browserName(pkg)}, ${attempts}회 시도)")
                 else schedule(id, 500)
             }
-            now - lastAttemptAt > 1800 && attempts < 3 -> { goneCount = 0; attempt(svc, m); schedule(id, 700) }
-            attempts >= 3 && now - lastAttemptAt > 3000 -> done(false, "버튼을 3번 눌렀지만 화면 변화가 없습니다 — 직접 확인하세요")
-            else -> schedule(id, 400)
+            now - lastAttemptAt > 1800 && attempts < 3 && confirmClicks == 0 -> { goneCount = 0; attempt(svc, m); schedule(id, 600) }
+            confirmClicks > 0 && now - lastAttemptAt > 3500 ->
+                if (NodeMatcher.pageText(roots) != pageBefore) done(true, "출동하기 + 확인 클릭 완료 (${browserName(pkg)})")
+                else done(false, "확인을 눌렀지만 화면 변화가 없습니다 — 직접 확인하세요")
+            attempts >= 3 && now - lastAttemptAt > 3500 ->
+                done(false, "버튼을 3번 눌렀지만 화면 변화가 없습니다 — 직접 확인하세요")
+            else -> schedule(id, 350)
         }
     }
 

@@ -56,6 +56,7 @@ class DispatchActivity : Activity() {
     private var reloads = 0
     private var attempts = 0
     private var lastAttemptAt = 0L
+    private var pageBefore = ""
     private var verifyStartedAt = 0L
     private var goneCount = 0
     private var confirmClicks = 0
@@ -289,6 +290,7 @@ class DispatchActivity : Activity() {
                         ui.postDelayed({ tick(id) }, minOf(remain, 200L)); return@js
                     }
                     setStatus("'${r.optString("text")}' 누름!")
+                    if (attempts == 0) pageBefore = r.optString("snippet")
                     clickAttempt(r)
                     phase = Phase.VERIFYING
                     verifyStartedAt = SystemClock.elapsedRealtime()
@@ -344,6 +346,7 @@ class DispatchActivity : Activity() {
                 setStatus("확인 팝업 → '${c.optString("text")}' 누름")
                 if (confirmClicks == 2) js("__NC.jsClick('confirm', ${cfgJson()})") {} else nativeTap(c)
                 goneCount = 0
+                lastAttemptAt = SystemClock.elapsedRealtime()
                 ui.postDelayed({ tick(id) }, 900)
                 return@js
             }
@@ -356,11 +359,17 @@ class DispatchActivity : Activity() {
                     m == null -> ui.postDelayed({ tick(id) }, 500)
                     !m.optBoolean("found") || m.optBoolean("disabled") -> {
                         goneCount++
-                        if (goneCount >= 3) {
+                        // 확인 팝업이 늦게 뜰 수 있으니, 아직 확인 단계 전이면 4초까지 기다림
+                        if (goneCount >= (if (confirmClicks > 0 || dialogsAccepted > 0) 3 else 8)) {
                             val how = if (attempts == 2) "스크립트 클릭" else "터치"
                             finish(true, "출동하기 버튼 클릭 완료 ($how, ${attempts}회 시도)", snippet)
                         } else ui.postDelayed({ tick(id) }, 500)
                     }
+                    // 확인까지 눌렀으면 출동하기를 다시 누르지 않음 (팝업만 다시 열림)
+                    confirmClicks > 0 && now - lastAttemptAt > 3500 ->
+                        if (snippet != pageBefore) finish(true, "출동하기 + 확인 클릭 완료", snippet)
+                        else finish(false, "확인을 눌렀지만 화면 변화가 없습니다 — 직접 확인하세요", snippet, keepOpen = true)
+                    confirmClicks > 0 -> ui.postDelayed({ tick(id) }, 400)
                     now - lastAttemptAt > 1800 && attempts < 3 -> {
                         goneCount = 0
                         log("버튼이 그대로라 다시 시도")

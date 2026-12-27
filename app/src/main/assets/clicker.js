@@ -123,10 +123,17 @@
       for (var k = 0; k < targets.length; k++) {
         var w = targets[k];
         var exact = t === w;
-        if (kind === 'confirm' && !exact) continue;
+        if (kind === 'confirm' && !exact) {
+          // "네, 출동합니다" / "[확인]" 은 허용, "예약"·"네이버"·"아니오"·"취소" 는 제외
+          var raw = (textOf(el) || '').trim();
+          if (t.length > 12 || /취소|아니|닫기/.test(t)) continue;
+          var symOnly = t.indexOf(w) >= 0 && !/[가-힣A-Za-z0-9]/.test(t.split(w).join(''));
+          var wordThen = raw.indexOf(w) === 0 && raw.length > w.length && !/[가-힣A-Za-z0-9]/.test(raw.charAt(w.length));
+          if (!symOnly && !wordThen) continue;
+        }
         // 부분일치는 '앞뒤에 기호/아이콘만 붙은 경우'만 허용 (예: "🚨출동하기", "출동하기 >")
         // "출동하기안내", "출동하기버튼을눌러주세요" 같은 글은 제외
-        if (!exact && !(t.indexOf(w) >= 0 && t.length <= w.length + 8 && !/[가-힣A-Za-z0-9]/.test(t.split(w).join('')))) continue;
+        if (kind !== 'confirm' && !exact && !(t.indexOf(w) >= 0 && t.length <= w.length + 8 && !/[가-힣A-Za-z0-9]/.test(t.split(w).join('')))) continue;
         var bad = false;
         for (var x = 0; x < excludes.length; x++) if (t.indexOf(excludes[x]) >= 0 && w.indexOf(excludes[x]) < 0) bad = true;
         if (bad) continue;

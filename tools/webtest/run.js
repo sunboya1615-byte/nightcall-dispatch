@@ -35,7 +35,7 @@ async function runEngine(page, url, timeoutSec, log, opt = {}) {
   };
   const cfg = JSON.stringify(CFG);
   const t0 = Date.now(); let lastLoad = t0, reloads = 0, attempts = 0, lastAttempt = 0, gone = 0, confirms = 0;
-  let phase = 'SEARCHING'; let clickAt = 0;
+  let phase = 'SEARCHING'; let clickAt = 0; let pageBefore = '';
   const tap = async r => { await page.touchscreen.tap(r.x, r.y); };
   const attempt = async r => {
     attempts++; lastAttempt = Date.now();
@@ -56,7 +56,7 @@ async function runEngine(page, url, timeoutSec, log, opt = {}) {
       if (r.found && !r.disabled) {
         if (!clickAt) { const d = Math.round((dMin + Math.random() * (dMax - dMin)) * 1000); clickAt = Date.now() + d; if (d) log(`  버튼 발견 → ${d}ms 후 누름`); }
         if (Date.now() < clickAt) { await sleep(Math.min(clickAt - Date.now(), 200)); continue; }
-        await attempt(r); phase = 'VERIFYING'; await sleep(700); continue;
+        pageBefore = r.snippet; await attempt(r); phase = 'VERIFYING'; await sleep(700); continue;
       }
       if (r.found) { await sleep(250); continue; }
       const sinceLoad = Date.now() - lastLoad;
@@ -69,13 +69,17 @@ async function runEngine(page, url, timeoutSec, log, opt = {}) {
     if (c && c.found && confirms < 3) {
       confirms++; log(`  확인팝업 '${c.text}' 누름`);
       if (confirms === 2) await js(`__NC.jsClick('confirm', ${cfg})`); else await tap(c);
-      gone = 0; await sleep(900); continue;
+      gone = 0; lastAttempt = Date.now(); await sleep(900); continue;
     }
     const m = await js(`__NC.find('main', ${cfg})`);
     if (!m) { await sleep(500); continue; }
     if (!m.found || m.disabled) {
-      if (++gone >= 3) return { ok: true, msg: `클릭 완료 (${attempts}회 시도)`, ms: Date.now() - t0 };
+      if (++gone >= (confirms > 0 || (opt.dialogs && opt.dialogs.n > 0) ? 3 : 8)) return { ok: true, msg: `클릭 완료 (${attempts}회 시도)`, ms: Date.now() - t0 };
       await sleep(500); continue;
+    }
+    if (confirms > 0) {
+      if (Date.now() - lastAttempt > 3500) return m.snippet !== pageBefore ? { ok: true, msg: '출동하기 + 확인 클릭 완료', ms: Date.now() - t0 } : { ok: false, msg: '확인 후 변화 없음', ms: Date.now() - t0 };
+      await sleep(400); continue;
     }
     if (Date.now() - lastAttempt > 1800 && attempts < 3) { gone = 0; log('  버튼 그대로 → 재시도'); await attempt(m); await sleep(700); continue; }
     if (attempts >= 3 && Date.now() - lastAttempt > 3000) return { ok: false, msg: '3회 눌러도 변화 없음', ms: Date.now() - t0 };
@@ -102,6 +106,8 @@ const CASES = [
   ['16_pointer_only_div', 'ok', b => b.result === 'clicked:pointer-trusted'],
   ['17_covered_by_overlay', 'ok', b => b.result === 'clicked:synthetic'],
   ['18_disable_while_processing', 'ok', b => b.result?.startsWith('clicked') && b.count === '1'],
+  ['20_modal_long_label', 'ok', b => b.result === 'clicked:modal-confirm' && !b.cancel],
+  ['21_slow_modal_after_ajax', 'ok', b => b.result === 'clicked:modal-confirm' && !b.cancel],
   ['19_timing', 'ok', b => b.result?.startsWith('clicked') && +b.wait < 900, { name: '즉시' }],
   ['19_timing', 'ok', b => b.result?.startsWith('clicked') && +b.wait >= 2000 && +b.wait < 2900, { delayMin: 2, delayMax: 2, name: '2초 고정' }],
   ['19_timing', 'ok', b => b.result?.startsWith('clicked') && +b.wait >= 3000 && +b.wait < 5900, { delayMin: 3, delayMax: 5, name: '3~5초 무작위' }],

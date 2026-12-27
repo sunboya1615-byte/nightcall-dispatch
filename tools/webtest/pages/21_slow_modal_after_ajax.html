@@ -1,0 +1,8 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{background:#111;color:#eee;font-family:sans-serif;padding:16px}.btn{padding:16px;background:#c6f24e;color:#111;border-radius:12px;text-align:center;cursor:pointer;margin-top:12px;display:block;width:100%}</style></head><body><h2>출동 요청</h2><button id="b" class="btn">출동하기</button>
+<div id="w" style="display:none">처리 중...</div>
+<div id="m" role="dialog" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6)"><div style="margin:40% 10%;background:#222;padding:20px;border-radius:12px">
+<p>출동 가능합니다. 출동하시겠습니까?</p><button id="no">아니오</button> <button id="yes">예</button></div></div>
+<script>var B=document.getElementById('b'),M=document.getElementById('m');
+B.onclick=function(){B.remove();document.getElementById('w').style.display='block';setTimeout(function(){document.getElementById('w').style.display='none';M.style.display='block'},2500)};
+document.getElementById('no').onclick=function(){document.body.setAttribute('data-cancel','1');M.style.display='none'};
+document.getElementById('yes').onclick=function(){M.style.display='none';document.body.setAttribute('data-result','clicked:modal-confirm')}</script></body></html>
