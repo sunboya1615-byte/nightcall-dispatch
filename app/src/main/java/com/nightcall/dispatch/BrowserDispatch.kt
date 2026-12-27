@@ -59,6 +59,9 @@ object BrowserDispatch {
     private var sawWeb = false
     private var confirmBefore: Set<String> = emptySet()
     private var pageBefore = ""
+    private var firstWebAt = 0L
+    private var hiddenSince = 0L
+    private var noted = HashSet<String>()
     private var oldConfirmTried = false
     private var lastSnippet = ""
     private var runId = 0
@@ -90,7 +93,7 @@ object BrowserDispatch {
         startedAt = SystemClock.elapsedRealtime()
         clickAt = 0; attempts = 0; lastAttemptAt = 0; goneCount = 0; confirmClicks = 0
         verifying = false; sawWeb = false; confirmBefore = emptySet(); lastSnippet = ""
-        pageBefore = ""; oldConfirmTried = false
+        pageBefore = ""; oldConfirmTried = false; firstWebAt = 0; hiddenSince = 0; noted = HashSet()
         prefs.log("${browserName(pkg)}로 출동 페이지 열기 → $url")
         try {
             screenLock?.let { if (it.isHeld) it.release() }
@@ -137,6 +140,10 @@ object BrowserDispatch {
         if (roots.isNotEmpty() && NodeMatcher.hasWebContent(roots)) {
             sawWeb = true
             lastSnippet = NodeMatcher.pageText(roots).take(300)
+            if (firstWebAt == 0L) {
+                firstWebAt = SystemClock.elapsedRealtime()
+                prefs.log("[${browserName(pkg)}] 페이지 읽음 (${elapsed()}ms) · 후보: ${NodeMatcher.describeCandidates(roots, list(prefs.buttonTexts))}")
+            }
         }
         if (elapsed() > timeout) {
             when {
@@ -147,7 +154,10 @@ object BrowserDispatch {
                 }
                 NodeMatcher.isClosed(lastSnippet) -> done(false, "이미 마감된 출동입니다 (버튼 없음)")
                 verifying -> done(false, "버튼을 눌렀지만 화면 변화가 없습니다 — 직접 확인하세요")
-                else -> done(false, "시간 초과: 버튼을 찾지 못했습니다")
+                else -> {
+                    prefs.log("[${browserName(pkg)}] 못 찾음 · 후보: ${NodeMatcher.describeCandidates(roots, list(prefs.buttonTexts))}")
+                    done(false, "시간 초과: 버튼을 찾지 못했습니다")
+                }
             }
             return
         }
@@ -155,9 +165,13 @@ object BrowserDispatch {
 
         val hit = NodeMatcher.findMain(roots, list(prefs.buttonTexts))
         val now = SystemClock.elapsedRealtime()
+        val visible = hit != null && hit.node.isVisible && hit.clickTarget.isVisible
+        if (hit != null && !visible) { if (hiddenSince == 0L) hiddenSince = now } else hiddenSince = 0
+        // 화면 밖인데 스크롤로도 안 보이면 1.5초 뒤 '클릭 동작'으로 바로 누름 (화면에 안 보여도 됨)
+        val clickHidden = hit != null && !visible && hiddenSince > 0 && now - hiddenSince > 1500
         when {
-            hit != null && hit.clickTarget.isEnabled && !(hit.node.isVisible && hit.clickTarget.isVisible) -> {
-                // 화면 밖에 있으면 먼저 스크롤해서 보이게
+            hit != null && hit.clickTarget.isEnabled && !visible && !clickHidden -> {
+                note("hidden", "[${browserName(pkg)}] 버튼 '${hit.text}'이 화면 밖 → 스크롤")
                 svc.showOnScreen(hit.clickTarget)
                 if (!fromPoke) schedule(id, 300)
             }
@@ -171,17 +185,39 @@ object BrowserDispatch {
                 if (now < clickAt) { if (!fromPoke) schedule(id, minOf(clickAt - now, 200L)); return }
                 confirmBefore = NodeMatcher.confirmKeys(roots, list(prefs.confirmTexts), list(prefs.buttonTexts))
                 pageBefore = NodeMatcher.pageText(roots)
-                attempt(svc, hit)
+                if (clickHidden) {
+                    attempts = 1; lastAttemptAt = now
+                    val ok = svc.click(hit.clickTarget)
+                    prefs.log("[${browserName(pkg)}] 화면 밖 버튼 클릭 동작 (${if (ok) "성공" else "실패"})")
+                } else attempt(svc, hit)
                 verifying = true
                 schedule(id, 450)
             }
-            hit != null -> if (!fromPoke) schedule(id, 250)
+            hit != null -> {
+                note("disabled", "[${browserName(pkg)}] 버튼 '${hit.text}' 비활성 상태 — 눌릴 때까지 기다림")
+                if (!fromPoke) schedule(id, 250)
+            }
             else -> {
                 if (sawWeb && NodeMatcher.isClosed(lastSnippet) && elapsed() > 5000) { done(false, "이미 마감된 출동입니다"); return }
+                // 크롬 화면 정보로는 버튼을 못 찾을 때: 페이지 내부(DOM)를 직접 보는 앱 화면으로 다시 시도
+                if (firstWebAt > 0 && now - firstWebAt > APP_FALLBACK_MS && !NodeMatcher.isClosed(lastSnippet)) {
+                    prefs.log("[${browserName(pkg)}] 버튼을 못 찾음 · 후보: ${NodeMatcher.describeCandidates(roots, list(prefs.buttonTexts))}")
+                    prefs.log("${browserName(pkg)}에서 버튼을 못 찾아 앱 화면으로 다시 시도")
+                    active = false
+                    try { screenLock?.let { if (it.isHeld) it.release() } } catch (_: Exception) {}
+                    DispatchLauncher.launchInApp(app, if (test) MainActivity.TEST_URL else url, test)
+                    return
+                }
                 if (!fromPoke) schedule(id, 250)
             }
         }
     }
+
+    /** 같은 상황은 기록에 한 번만 */
+    private fun note(key: String, msg: String) { if (noted.add(key)) prefs.log(msg) }
+
+    /** 페이지를 읽었는데 이 시간 안에 버튼을 못 찾으면 앱 화면으로 다시 시도 */
+    const val APP_FALLBACK_MS = 6000L
 
     /** 1=실제터치, 2=노드 클릭, 3=실제터치 */
     private fun attempt(svc: BrowserDriver, hit: NodeMatcher.Hit) {

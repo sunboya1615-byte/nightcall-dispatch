@@ -133,7 +133,12 @@
         }
         // 부분일치는 '앞뒤에 기호/아이콘만 붙은 경우'만 허용 (예: "🚨출동하기", "출동하기 >")
         // "출동하기안내", "출동하기버튼을눌러주세요" 같은 글은 제외
-        if (kind !== 'confirm' && !exact && !(t.indexOf(w) >= 0 && t.length <= w.length + 8 && !/[가-힣A-Za-z0-9]/.test(t.split(w).join('')))) continue;
+        var loose = false;
+        if (kind !== 'confirm' && !exact && !(t.indexOf(w) >= 0 && t.length <= w.length + 8 && !/[가-힣A-Za-z0-9]/.test(t.split(w).join('')))) {
+          // 버튼/링크 자체면 "출동하기 (20:47까지)" 처럼 글이 더 붙어도 인정 (안내·취소·철회 문구 제외, 점수 낮게)
+          if (!(isSemanticClickable(el) && t.indexOf(w) >= 0 && t.length <= w.length + 30 && !/취소|철회|불가|안내|방법|설명|눌러|누르|버튼|클릭|터치/.test(t))) continue;
+          loose = true;
+        }
         var bad = false;
         for (var x = 0; x < excludes.length; x++) if (t.indexOf(excludes[x]) >= 0 && w.indexOf(excludes[x]) < 0) bad = true;
         if (bad) continue;
@@ -142,7 +147,7 @@
         if (kind === 'confirm' && !inDialog(target)) continue;
         if (kind === 'main' && cfg.skipDialogMain && inDialog(target)) continue;
         var r = target.getBoundingClientRect();
-        var score = (exact ? 1000000 : 0) + (isSemanticClickable(target) ? 500000 : 0) - Math.min(r.width * r.height, 499999);
+        var score = (exact ? 1000000 : 0) + (isSemanticClickable(target) ? 500000 : 0) - (loose ? 900000 : 0) - Math.min(r.width * r.height, 499999);
         if (!best || score > best.score) best = { el: target, ox: ox, oy: oy, score: score, text: t, word: w };
       }
     });

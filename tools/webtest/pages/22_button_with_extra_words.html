@@ -1,0 +1,4 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{background:#111;color:#eee;font-family:sans-serif;padding:16px}.btn{padding:16px;background:#c6f24e;color:#111;border-radius:12px;text-align:center;display:block;width:100%;margin-top:12px}</style></head><body><h2>출동 요청</h2>
+<p>출동하기 버튼을 누르면 접수됩니다. (출동하기 안내)</p>
+<button id="b" class="btn">출동하기 (20:47 마감)</button>
+<script>document.getElementById('b').onclick=function(e){document.body.setAttribute('data-result',e.isTrusted?'clicked:trusted':'clicked:synthetic');this.remove();var d=document.createElement('p');d.textContent='응답을 접수했습니다.';document.body.appendChild(d)}</script></body></html>

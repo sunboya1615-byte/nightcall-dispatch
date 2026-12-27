@@ -108,6 +108,7 @@ const CASES = [
   ['18_disable_while_processing', 'ok', b => b.result?.startsWith('clicked') && b.count === '1'],
   ['20_modal_long_label', 'ok', b => b.result === 'clicked:modal-confirm' && !b.cancel],
   ['21_slow_modal_after_ajax', 'ok', b => b.result === 'clicked:modal-confirm' && !b.cancel],
+  ['22_button_with_extra_words', 'ok', b => b.result?.startsWith('clicked')],
   ['19_timing', 'ok', b => b.result?.startsWith('clicked') && +b.wait < 900, { name: '즉시' }],
   ['19_timing', 'ok', b => b.result?.startsWith('clicked') && +b.wait >= 2000 && +b.wait < 2900, { delayMin: 2, delayMax: 2, name: '2초 고정' }],
   ['19_timing', 'ok', b => b.result?.startsWith('clicked') && +b.wait >= 3000 && +b.wait < 5900, { delayMin: 3, delayMax: 5, name: '3~5초 무작위' }],

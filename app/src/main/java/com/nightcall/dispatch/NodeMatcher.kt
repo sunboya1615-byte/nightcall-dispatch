@@ -48,7 +48,7 @@ object NodeMatcher {
     private fun isEditable(n: UiNode) = n.className?.contains("EditText") == true
 
     fun walk(n: UiNode, depth: Int = 0, inWeb: Boolean = false, f: (UiNode, Boolean) -> Unit) {
-        if (depth > 60) return
+        if (depth > 150) return
         val web = inWeb || isWebView(n)
         f(n, web)
         for (c in n.children) walk(c, depth + 1, web, f)
@@ -66,22 +66,56 @@ object NodeMatcher {
         return n
     }
 
-    /** 출동 버튼: 웹 페이지(WebView) 안에서만 찾음 (주소창/탭 제목 제외) */
+    /** 느슨한 일치에서 빼는 말 (버튼처럼 눌리더라도 출동하기 버튼이 아님) */
+    private val LOOSE_EXCLUDES = listOf("취소", "철회", "불가", "안내", "방법", "설명", "눌러", "누르", "버튼", "클릭", "터치")
+
+    /** 눌리는 노드(버튼/링크)인지 — 느슨한 일치는 이런 노드에만 허용 */
+    private fun looksPressable(n: UiNode) = n.isClickable || n.className?.contains("Button") == true
+
+    /**
+     * 출동 버튼: 웹 페이지(WebView) 안에서만 찾음 (주소창/탭 제목 제외)
+     * 1) 정확히 일치 / 앞뒤 기호만  2) 버튼·링크 노드면 "출동하기 (20:47까지)" 처럼 글이 더 붙어도 인정 (점수 낮게)
+     */
     fun findMain(roots: List<UiNode>, targets: List<String>, excludes: List<String> = listOf("취소")): Hit? {
         var best: Hit? = null
         var bestScore = Int.MIN_VALUE
         for (r in roots) walk(r) { n, inWeb ->
             if (!inWeb || isWebView(n) || isEditable(n)) return@walk  // 화면 밖(스크롤 필요) 버튼도 포함
             val t = label(n)
-            val w = textMatches(t, targets, excludes) ?: return@walk
+            var loose = false
+            val w = textMatches(t, targets, excludes) ?: run {
+                if (t.isEmpty() || t.length > 50 || !looksPressable(n)) return@run null
+                if (LOOSE_EXCLUDES.any { t.contains(it) }) return@run null
+                targets.map { norm(it) }.firstOrNull { it.isNotEmpty() && t.contains(it) && t.length <= it.length + 30 }
+                    ?.also { loose = true }
+            } ?: return@walk
             val target = clickTarget(n, w)
             val exact = t == w
             val area = target.bounds.width().toLong() * target.bounds.height()
             val score = (if (exact) 1_000_000 else 0) + (if (target.isClickable) 500_000 else 0) +
-                (if (n.isVisible) 2_000_000 else 0) - area.coerceAtMost(499_999).toInt()
+                (if (n.isVisible) 2_000_000 else 0) - (if (loose) 900_000 else 0) - area.coerceAtMost(499_999).toInt()
             if (score > bestScore) { bestScore = score; best = Hit(n, t, target, exact, true) }
         }
         return best
+    }
+
+    /** 진단용: 페이지 안에서 '출동'/확인 글자가 들어간 노드들 (못 찾았을 때 기록에 남김) */
+    fun describeCandidates(roots: List<UiNode>, words: List<String>, max: Int = 8): String {
+        val out = ArrayList<String>()
+        val keys = words.map { norm(it) }.filter { it.isNotEmpty() } + "출동"
+        for (r in roots) walk(r) { n, inWeb ->
+            if (out.size >= max || !inWeb || isWebView(n)) return@walk
+            val t = label(n)
+            if (t.isEmpty() || keys.none { t.contains(it) }) return@walk
+            val flags = buildString {
+                append(n.className?.substringAfterLast('.') ?: "?")
+                if (n.isClickable) append(",눌림")
+                if (!n.isEnabled) append(",비활성")
+                if (!n.isVisible) append(",화면밖")
+            }
+            out += "'${t.take(30)}'($flags)"
+        }
+        return if (out.isEmpty()) "없음" else out.joinToString(" / ")
     }
 
     private val CONFIRM_EXCLUDES = listOf("취소", "아니", "닫기")
