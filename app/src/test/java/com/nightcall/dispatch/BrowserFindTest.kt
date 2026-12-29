@@ -105,6 +105,60 @@ class BrowserFindTest {
         assertTrue(logs(), logs().contains("'전화' 화면이 가려서 클릭 동작으로 누름"))
     }
 
+    /** 크롬이 전체 화면 전화 수신 화면 뒤로 가려짐 (창 목록에 크롬 없음) */
+    inner class HiddenBehindCall(private val page: OnePage, private val hideAfterMs: Long) : BrowserDriver by page {
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        override fun roots(pkg: String) =
+            if (android.os.SystemClock.elapsedRealtime() - t0 < hideAfterMs) page.roots(pkg) else emptyList()
+    }
+
+    private fun ringing(on: Boolean) {
+        app.getSystemService(android.media.AudioManager::class.java).mode =
+            if (on) android.media.AudioManager.MODE_RINGTONE else android.media.AudioManager.MODE_NORMAL
+    }
+
+    @Test fun callFirstChromeBehindCallScreenGoesToAppQuickly() {
+        ringing(true)
+        try {
+            BrowserDispatch.driverOverride = HiddenBehindCall(OnePage(null), hideAfterMs = 0)
+            DispatchLauncher.handleMessage(app, "0261232188", "출동 요청 https://nc.skons.co.kr/r/H${System.nanoTime()}", "SMS")
+            shadowOf(app).nextStartedActivity // 크롬
+            advance(3_500)
+            assertEquals(DispatchActivity::class.java.name, shadowOf(app).nextStartedActivity?.component?.className)
+            assertTrue(logs(), logs().contains("전화 수신 화면에 가려"))
+            assertTrue(logs(), logs().contains("전화:전화 수신"))
+        } finally { ringing(false) }
+    }
+
+    @Test fun callArrivesMidwayHidesChromeThenAppContinues() {
+        val b = FakeNode(text = "출동하기", className = "android.widget.Button", isClickable = true, isEnabled = false)
+        BrowserDispatch.driverOverride = HiddenBehindCall(OnePage(b), hideAfterMs = 1_500)
+        DispatchLauncher.launch(app, "https://nc.skons.co.kr/r/M${System.nanoTime()}", test = false)
+        shadowOf(app).nextStartedActivity
+        advance(1_600)
+        ringing(true)
+        try {
+            advance(2_000)
+            assertEquals(DispatchActivity::class.java.name, shadowOf(app).nextStartedActivity?.component?.className)
+            assertTrue(logs(), logs().contains("앱 화면으로 이어서 처리"))
+        } finally { ringing(false) }
+    }
+
+    @Test fun slowChromeStartIsNotMistakenForCall() {
+        // 전화 없음 + 크롬이 늦게 뜸(5초) → 기다렸다가 크롬에서 그대로 누름
+        val b = FakeNode(text = "출동하기", className = "android.widget.Button", isClickable = true)
+        val p = OnePage(b)
+        BrowserDispatch.driverOverride = object : BrowserDriver by p {
+            val t0 = android.os.SystemClock.elapsedRealtime()
+            override fun roots(pkg: String) = if (android.os.SystemClock.elapsedRealtime() - t0 < 5_000) emptyList() else p.roots(pkg)
+        }
+        DispatchLauncher.launch(app, "https://nc.skons.co.kr/r/S${System.nanoTime()}", test = false)
+        shadowOf(app).nextStartedActivity
+        advance(12_000)
+        assertTrue(logs(), p.pressed)
+        assertTrue(logs(), !logs().contains("앱 화면으로 이어서"))
+    }
+
     @Test fun instructionTextIsNotAButton() {
         val roots = listOf(Chrome.window(Chrome.webView(
             FakeNode(text = "출동하기 버튼을 누르면 접수됩니다", isClickable = false),

@@ -23,6 +23,15 @@ object DispatchLauncher {
         return true
     }
 
+    /** 전화가 울리는 중이면 "전화 수신", 통화 중이면 "통화", 아니면 null (권한 필요 없음) */
+    fun callState(ctx: Context): String? = try {
+        when (ctx.getSystemService(android.media.AudioManager::class.java).mode) {
+            android.media.AudioManager.MODE_RINGTONE -> "전화 수신"
+            android.media.AudioManager.MODE_IN_CALL, android.media.AudioManager.MODE_IN_COMMUNICATION -> "통화"
+            else -> null
+        }
+    } catch (_: Exception) { null }
+
     /** 진단용: 화면/잠금/권한 상태 한 줄 */
     fun deviceState(ctx: Context): String {
         val pm = ctx.getSystemService(PowerManager::class.java)
@@ -31,7 +40,8 @@ object DispatchLauncher {
         return "화면켜짐${yn(pm.isInteractive)} 잠금${yn(km.isKeyguardLocked)} 절전모드${yn(pm.isDeviceIdleMode)} " +
             "위에표시${yn(Settings.canDrawOverlays(ctx))} 전체화면알림${yn(Notifier.canFullScreen(ctx))} " +
             "배터리예외${yn(pm.isIgnoringBatteryOptimizations(ctx.packageName))} 알림읽기${yn(NotificationWatcher.isEnabled(ctx))} 접근성${yn(BrowserA11yService.isEnabled(ctx))} " +
-            "모드:${if (Prefs(ctx).openMode == 1) "브라우저" else "앱"}${if (Prefs(ctx).nightActive) "+야간" else ""}"
+            "모드:${if (Prefs(ctx).openMode == 1) "브라우저" else "앱"}${if (Prefs(ctx).nightActive) "+야간" else ""}" +
+            " 전화:${callState(ctx) ?: "없음"}"
     }
 
     fun launch(ctx: Context, url: String, test: Boolean) {

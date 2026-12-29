@@ -64,6 +64,8 @@ object BrowserDispatch {
     private var pageBefore = ""
     private var firstWebAt = 0L
     private var hiddenSince = 0L
+    private var noWindowSince = 0L
+    private var windowSeen = false
     private var noted = HashSet<String>()
     private var oldConfirmTried = false
     private var lastSnippet = ""
@@ -96,7 +98,7 @@ object BrowserDispatch {
         startedAt = SystemClock.elapsedRealtime()
         clickAt = 0; attempts = 0; lastAttemptAt = 0; goneCount = 0; confirmClicks = 0
         verifying = false; sawWeb = false; confirmBefore = emptySet(); lastSnippet = ""
-        pageBefore = ""; oldConfirmTried = false; firstWebAt = 0; hiddenSince = 0; noted = HashSet()
+        pageBefore = ""; oldConfirmTried = false; firstWebAt = 0; hiddenSince = 0; noWindowSince = 0; windowSeen = false; noted = HashSet()
         prefs.log("${browserName(pkg)}로 출동 페이지 열기 → $url")
         try {
             screenLock?.let { if (it.isHeld) it.release() }
@@ -140,6 +142,24 @@ object BrowserDispatch {
         if (svc == null) { done(false, "접근성 서비스가 꺼져 있습니다"); return }
         val timeout = prefs.timeoutSec * 1000L + (prefs.clickDelayMax * 1000).toLong()
         val roots = svc.roots(pkg)
+        // 브라우저 창이 화면에서 사라짐 (전화 수신·통화 화면이 전체를 덮는 경우 등) → 화면과 상관없이 누르는 앱 화면으로
+        val nowMs = SystemClock.elapsedRealtime()
+        if (roots.isEmpty()) {
+            if (noWindowSince == 0L) noWindowSince = nowMs
+            val call = DispatchLauncher.callState(app)
+            val limit = when {
+                call != null -> if (windowSeen) CALL_HIDDEN_MS else CALL_HIDDEN_MS + 1500
+                windowSeen -> NO_WINDOW_MS
+                else -> NO_WINDOW_FIRST_MS // 크롬 처음 켜지는 시간
+            }
+            if (nowMs - noWindowSince > limit) {
+                prefs.log("[${browserName(pkg)}] ${call?.let { "$it 화면에 가려 " } ?: ""}${browserName(pkg)} 화면을 읽을 수 없음 (${nowMs - noWindowSince}ms" +
+                    "${if (attempts > 0) ", 버튼 ${attempts}회 누른 뒤" else ""}) → 앱 화면으로 이어서 처리")
+                active = false
+                DispatchLauncher.launchInApp(app, if (test) MainActivity.TEST_URL else url, test)
+                return
+            }
+        } else { noWindowSince = 0; windowSeen = true }
         if (roots.isNotEmpty() && NodeMatcher.hasWebContent(roots)) {
             sawWeb = true
             lastSnippet = NodeMatcher.pageText(roots).take(300)
@@ -221,6 +241,10 @@ object BrowserDispatch {
 
     /** 페이지를 읽었는데 이 시간 안에 버튼을 못 찾으면 앱 화면으로 다시 시도 */
     const val APP_FALLBACK_MS = 6000L
+    /** 전화 화면 때문에 브라우저가 안 보일 때 앱 화면으로 넘어가기까지 */
+    const val CALL_HIDDEN_MS = 1200L
+    const val NO_WINDOW_MS = 3000L
+    const val NO_WINDOW_FIRST_MS = 8000L
 
     /** 1=실제터치, 2=노드 클릭, 3=실제터치 */
     private fun attempt(svc: BrowserDriver, hit: NodeMatcher.Hit) {
