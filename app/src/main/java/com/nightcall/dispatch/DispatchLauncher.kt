@@ -17,6 +17,8 @@ object DispatchLauncher {
         val url = MessageParser.extractDispatchUrl(body, sender, prefs.rules()) ?: return false
         if (!prefs.markProcessed(url)) return false // 이미 처리한 링크 (SMS/MMS 감시 중복 방지)
         prefs.log("[$source] 출동 문자 감지 (발신 ${sender ?: "?"}) → $url | ${deviceState(ctx)}")
+        prefs.lastDispatchAt = System.currentTimeMillis()
+        ForecastAlarm.stop(ctx) // 예보 음성이 울리는 중이면 끄고 출동 처리
         launch(ctx, url, test = false)
         return true
     }

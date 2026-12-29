@@ -12,6 +12,7 @@ import android.service.notification.StatusBarNotification
  * 문자앱 알림으로 출동 문자 감지.
  * RCS(채팅+) 메시지는 SMS 수신 방송/문자 저장소로 안 들어와서 이 방법으로만 잡힌다.
  * 문자앱 알림만 읽고, 내용은 출동 문자 판별에만 씀.
+ * + Teams 알림: 관제팀의 'ARS 발송' 글 → ARS 콜 예보 (TeamsForecast)
  */
 class NotificationWatcher : NotificationListenerService() {
 
@@ -21,6 +22,12 @@ class NotificationWatcher : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         sbn ?: return
+        if (sbn.packageName == TeamsForecast.TEAMS_PKG) {
+            val n = sbn.notification ?: return
+            if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+            TeamsForecast.onTeamsNotification(this, n.extras ?: return, sbn.postTime)
+            return
+        }
         if (sbn.packageName !in MESSAGE_APPS) return
         // 긴(잘리지 않은) 글부터 검사, 하나 실행되면 끝
         val msgs = extract(sbn.notification?.extras ?: return).sortedByDescending { it.second.length }

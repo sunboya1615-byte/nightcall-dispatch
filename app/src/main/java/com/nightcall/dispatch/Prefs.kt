@@ -101,6 +101,43 @@ class Prefs(context: Context) {
         get() = sp.getInt("savedBrightnessMode", -1)
         set(v) = sp.edit().putInt("savedBrightnessMode", v).commit().let { }
 
+    // ---- ARS 예보 (Teams 방 글 감지) ----
+    var forecastEnabled: Boolean
+        get() = sp.getBoolean("forecastEnabled", true)
+        set(v) = sp.edit().putBoolean("forecastEnabled", v).apply()
+
+    /** Teams 방 이름 (일부만 있어도 됨, 비우면 모든 방) */
+    var forecastRoom: String
+        get() = sp.getString("forecastRoom", "")!!
+        set(v) = sp.edit().putString("forecastRoom", v).apply()
+
+    /** 예보로 볼 문구 (쉼표 구분, 띄어쓰기·대소문자 무시) */
+    var forecastWords: String
+        get() = sp.getString("forecastWords", "ARS 발송,ARS Call,ARS 콜,ARS 진행")!!
+        set(v) = sp.edit().putString("forecastWords", v).apply()
+
+    var forecastSound: Boolean
+        get() = sp.getBoolean("forecastSound", true)
+        set(v) = sp.edit().putBoolean("forecastSound", v).apply()
+
+    /** 야간 대기 모드 + 브라우저 방식일 때 크롬을 미리 띄워 둠 */
+    var forecastWarm: Boolean
+        get() = sp.getBoolean("forecastWarm", true)
+        set(v) = sp.edit().putBoolean("forecastWarm", v).apply()
+
+    var lastForecastAt: Long
+        get() = sp.getLong("lastForecastAt", 0)
+        set(v) = sp.edit().putLong("lastForecastAt", v).apply()
+
+    var lastForecastText: String
+        get() = sp.getString("lastForecastText", "")!!
+        set(v) = sp.edit().putString("lastForecastText", v).apply()
+
+    /** 마지막으로 출동 문자를 처리한 시각 (예보가 문자보다 늦게 올라온 경우 무시용) */
+    var lastDispatchAt: Long
+        get() = sp.getLong("lastDispatchAt", 0)
+        set(v) = sp.edit().putLong("lastDispatchAt", v).apply()
+
     /** 설치 가이드를 끝까지 본 버전 (SetupActivity.GUIDE_VERSION 보다 작으면 첫 실행 때 자동으로 띄움) */
     var guideSeen: Int
         get() = sp.getInt("guideSeen", 0)

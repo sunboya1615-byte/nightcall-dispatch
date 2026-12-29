@@ -332,6 +332,34 @@ class MainActivity : Activity() {
             if (it) MonitorService.startIfEnabled(this) else MonitorService.stop(this)
         }
 
+        // ARS 콜 예보 (Teams)
+        u.sectionLabel(content, "ARS 콜 예보")
+        val fc = u.card(content, "📢 Teams 방 글로 미리 알기",
+            "관제팀이 Teams 방에 'ARS 발송하겠습니다'를 올리면 문자보다 먼저 예보 음성을 울리고 폰을 깨워 둡니다. 출동 버튼은 기존처럼 문자 링크로 누릅니다.")
+        if (!BrowserDispatch.installed(this, TeamsForecast.TEAMS_PKG))
+            fc.addView(u.text("⚠️ 이 폰에 Teams 앱이 없습니다", 12f, C.ORANGE), u.lp(top = 8))
+        if (!NotificationWatcher.isEnabled(this))
+            fc.addView(u.text("⚠️ '문자 알림 읽기' 권한이 꺼져 있어 동작하지 않습니다 (홈 → 필수 권한)", 12f, C.ORANGE), u.lp(top = 8))
+        u.toggle(fc, "Teams 예보 감지", "그 방의 Teams 알림이 폰에서 켜져 있어야 합니다", prefs.forecastEnabled) { prefs.forecastEnabled = it }
+        u.toggle(fc, "예보 음성 알람", "딩동댕 + '${ForecastAlarm.SPEECH}' 3번 (알람 볼륨)", prefs.forecastSound) { prefs.forecastSound = it }
+        u.toggle(fc, "크롬 미리 띄우기", "야간 대기 모드 + 브라우저 방식일 때, 문자 오기 전에 크롬을 켜 둠", prefs.forecastWarm) { prefs.forecastWarm = it }
+        val room = u.field(fc, "Teams 방 이름 (일부만 넣어도 됨, 비우면 모든 방)", prefs.forecastRoom, hint = "예: AOC소통방")
+        val words = u.field(fc, "예보로 볼 문구 (쉼표, 띄어쓰기 무시)", prefs.forecastWords)
+        val fcr = u.row()
+        fcr.addView(u.primary("저장") {
+            prefs.forecastRoom = room.text.toString().trim()
+            prefs.forecastWords = words.text.toString().trim().ifEmpty { "ARS 발송,ARS Call,ARS 콜,ARS 진행" }
+            toast("저장됨")
+        }, u.lp(0, WRAP_CONTENT, 1f, end = 6))
+        fcr.addView(u.secondary("📢 예보 시험") {
+            if (ForecastAlarm.isPlaying) ForecastAlarm.stop(this)
+            else { TeamsForecast.fire(this, "시험: ARS 발송하겠습니다.", test = true); toast("예보 알람 시험 (알림의 '알람 끄기'로 끔)") }
+        }, u.lp(0, WRAP_CONTENT, 0.8f))
+        fc.addView(fcr, u.lp(top = 16))
+        if (prefs.lastForecastAt > 0) fc.addView(u.text("마지막 예보: " +
+            java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.KOREA).format(java.util.Date(prefs.lastForecastAt)) +
+            " · " + prefs.lastForecastText, 11.5f, C.MUTED), u.lp(top = 10))
+
         // 알람
         u.sectionLabel(content, "알람")
         val ac = u.card(content, "출동 알람", "무음·진동·방해금지 모드에서도 '알람' 볼륨으로 울립니다")

@@ -189,7 +189,7 @@ class SetupActivity : Activity() {
                 a?.requestPermissions(arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_MMS), 1)
             }
             list += Step("문자 알림 읽기", Level.REQUIRED, NotificationWatcher.isEnabled(ctx),
-                "채팅+(RCS) 로 오는 출동 요청은 문자 권한으로 못 받아서, 메시지 앱 알림으로 감지합니다.",
+                "채팅+(RCS) 로 오는 출동 요청은 문자 권한으로 못 받아서, 메시지 앱 알림으로 감지합니다. Teams 'ARS 콜 예보'도 이 권한으로 동작합니다.",
                 "열기 → '출동 자동응답' 켜기 → 허용. (갤럭시: 설정 → 알림 → 고급 설정 → 기기 및 앱 알림)", "열기") {
                 open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             }

@@ -32,6 +32,7 @@
     <queries>
         <package android:name="com.android.chrome" />
         <package android:name="com.sec.android.app.sbrowser" />
+        <package android:name="com.microsoft.teams" />
     </queries>
 
     <application
@@ -121,6 +122,10 @@
 
         <receiver
             android:name=".StopAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".StopForecastReceiver"
             android:exported="false" />
 
         <receiver
