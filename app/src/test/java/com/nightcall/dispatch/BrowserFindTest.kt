@@ -88,6 +88,23 @@ class BrowserFindTest {
         assertTrue(logs(), logs().contains("'출동신청'(Button,눌림)"))
     }
 
+    /** ARS 전화 수신 화면이 버튼을 덮은 상태: 터치는 전화 화면에 닿고, 클릭 동작만 먹힘 */
+    inner class CallCovering(private val page: OnePage) : BrowserDriver by page {
+        override fun coveredBy(pkg: String, r: Rect) = "전화"
+        override fun tap(r: Rect, done: (Boolean) -> Unit) { page.taps++; done(true) }
+    }
+
+    @Test fun incomingCallScreenUsesClickAction() {
+        val b = FakeNode(text = "출동하기", className = "android.widget.Button", isClickable = true, bounds = Rect(40, 900, 1040, 1040))
+        val p = OnePage(b)
+        BrowserDispatch.driverOverride = CallCovering(p)
+        DispatchLauncher.launch(app, "https://nc.skons.co.kr/r/C${System.nanoTime()}", test = false)
+        advance(10_000)
+        assertTrue(logs(), p.pressed)
+        assertEquals(0, p.taps)
+        assertTrue(logs(), logs().contains("'전화' 화면이 가려서 클릭 동작으로 누름"))
+    }
+
     @Test fun instructionTextIsNotAButton() {
         val roots = listOf(Chrome.window(Chrome.webView(
             FakeNode(text = "출동하기 버튼을 누르면 접수됩니다", isClickable = false),

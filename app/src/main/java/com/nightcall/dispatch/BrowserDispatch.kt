@@ -21,12 +21,15 @@ interface BrowserDriver {
     fun tap(r: android.graphics.Rect, done: (Boolean) -> Unit)
     fun click(n: UiNode): Boolean
     fun showOnScreen(n: UiNode)
+    /** 이 위치를 다른 화면(전화 수신, 알림 팝업 등)이 덮고 있으면 그 화면 이름, 아니면 null */
+    fun coveredBy(pkg: String, r: android.graphics.Rect): String? = null
 }
 
 class A11yDriver(private val svc: BrowserA11yService) : BrowserDriver {
     override fun roots(pkg: String) = svc.browserRoots(pkg)
     override fun tap(r: android.graphics.Rect, done: (Boolean) -> Unit) = svc.tap(r, done)
     override fun click(n: UiNode) = (n as? A11yNode)?.info?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
+    override fun coveredBy(pkg: String, r: android.graphics.Rect) = svc.coveredBy(pkg, r)
     override fun showOnScreen(n: UiNode) {
         (n as? A11yNode)?.info?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
     }
@@ -228,7 +231,12 @@ object BrowserDispatch {
             val ok = svc.click(node)
             prefs.log("[${browserName(pkg)}] 클릭 동작 (시도 $attempts, ${if (ok) "성공" else "실패"})")
         } else {
-            svc.tap(node.bounds) { ok -> prefs.log("[${browserName(pkg)}] 터치 (시도 $attempts${if (ok) "" else ", 취소됨"})") }
+            val cover = svc.coveredBy(pkg, node.bounds)
+            if (cover != null) {
+                // 전화 수신 화면 등이 버튼을 가리면 터치가 그 화면에 닿음 → 화면 위치와 상관없는 클릭 동작으로
+                val ok = svc.click(node)
+                prefs.log("[${browserName(pkg)}] '$cover' 화면이 가려서 클릭 동작으로 누름 (시도 $attempts, ${if (ok) "성공" else "실패"})")
+            } else svc.tap(node.bounds) { ok -> prefs.log("[${browserName(pkg)}] 터치 (시도 $attempts${if (ok) "" else ", 취소됨"})") }
         }
     }
 
@@ -246,7 +254,9 @@ object BrowserDispatch {
         if (c != null) {
             confirmClicks++
             prefs.log("[${browserName(pkg)}] 확인 팝업 '${c.text}' 누름")
-            if (confirmClicks == 2) svc.click(c.clickTarget) else svc.tap(c.clickTarget.bounds) {}
+            val cover = svc.coveredBy(pkg, c.clickTarget.bounds)
+            if (cover != null) prefs.log("[${browserName(pkg)}] '$cover' 화면이 가려서 확인도 클릭 동작으로")
+            if (confirmClicks == 2 || cover != null) svc.click(c.clickTarget) else svc.tap(c.clickTarget.bounds) {}
             goneCount = 0
             lastAttemptAt = now
             schedule(id, 700); return

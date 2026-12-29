@@ -45,6 +45,22 @@ class BrowserA11yService : AccessibilityService() {
         return list
     }
 
+    /** r 의 가운데를 브라우저보다 위에 있는 다른 창(전화 수신 화면, 알림 팝업 등)이 덮고 있으면 그 창 이름 */
+    fun coveredBy(pkg: String, r: Rect): String? {
+        try {
+            val ws = windows
+            val browserLayer = ws.filter { it.root?.packageName?.toString() == pkg }.maxOfOrNull { it.layer } ?: return null
+            val b = Rect()
+            for (w in ws) {
+                if (w.layer <= browserLayer || w.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) continue
+                w.getBoundsInScreen(b)
+                if (b.contains(r.centerX(), r.centerY()))
+                    return w.title?.toString()?.takeIf { it.isNotBlank() } ?: w.root?.packageName?.toString() ?: "다른 앱"
+            }
+        } catch (_: Exception) {}
+        return null
+    }
+
     fun tap(r: Rect, done: (Boolean) -> Unit) {
         val path = Path().apply { moveTo(r.exactCenterX(), r.exactCenterY()) }
         val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 70)).build()
